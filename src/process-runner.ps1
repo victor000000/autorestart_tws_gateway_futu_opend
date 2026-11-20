@@ -64,11 +64,16 @@ function Start-ProjectScript {
     # A $null argument list binds as a single empty string; forwarding that would
     # reach the child as an empty positional value and fail parameter validation.
     $extraArguments = @($ScriptArguments | Where-Object { -not [string]::IsNullOrEmpty($_) })
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $path) + $extraArguments
-    $commandLine = ($arguments | ForEach-Object { ConvertTo-NativeArgument -Value $_ }) -join ' '
-    $process = Start-Process -FilePath (Get-PowerShellExecutable) -ArgumentList $commandLine `
-        -WorkingDirectory $ProjectRoot -WindowStyle Hidden -PassThru -ErrorAction Stop
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $path) + $extraArguments
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = Get-PowerShellExecutable
+    $startInfo.Arguments = ($arguments | ForEach-Object { ConvertTo-NativeArgument -Value $_ }) -join ' '
+    $startInfo.WorkingDirectory = $ProjectRoot
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
     if ($PassThru) { return $process }
+    $process.Dispose()
 }
 
 function Get-AppLoginDefinition {

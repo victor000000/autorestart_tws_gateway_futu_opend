@@ -50,7 +50,7 @@ All PowerShell source/data files, including wrappers, use UTF-8 BOM. `.editorcon
 
 ## Isolation model
 
-Unit tests use synthetic data, mocked process/CIM/network/credential boundaries, and disposable Pester TestDrive fixtures. A few CLI tests spawn a harmless PowerShell child against **sandbox copies** of wrappers and inert fixture scripts, never against live application implementations. Pure native/UI predicates are compiled or inspected without injecting input or enumerating the desktop.
+Unit tests use synthetic data, mocked process/CIM/network/credential boundaries, and disposable Pester TestDrive fixtures. CLI tests spawn harmless PowerShell children against sandbox copies of wrappers and inert fixture scripts. The worker launch cases verify no-console settings, argument forwarding, working directory, and both zero and nonzero exit codes. Pure native/UI predicates are compiled or inspected without injecting input or enumerating the desktop.
 
 File-writing fixtures pass explicit TestDrive-derived paths. Do not use production path variables as mutable test overrides: PowerShell scoping and case-insensitive variables can resolve a different binding. Mock credential providers before invoking configuration creation; never use the real DPAPI store, 1Password, broker ports, registry, task scheduler, or vendor-app directories as fixtures.
 

@@ -1,6 +1,6 @@
 # Trading application launcher
 
-Version **0.0.3**. See the [release design and review](docs/release-0.0.3.md).
+Version **0.0.4**. See the [release notes](docs/release-0.0.4.md).
 
 Windows PowerShell scripts for launching CN and US trading workspaces, Futu OpenD, and IB Gateway. Run commands in an interactive Windows desktop under the user who owns the credentials.
 
@@ -90,4 +90,4 @@ Production launchers use Windows PowerShell 5.1. CI validates offline behavior o
 
 ## Read the design and operational contracts
 
-Start with [setup](docs/setup.md), then [operations and recovery](docs/operations.md). [Architecture](docs/architecture.md#contracts-and-state-provenance) defines what launch, readiness and recording evidence mean; [testing](docs/testing.md#documentation-validation) explains offline checks and CI limits. This workstation tool has no continuous deployment or order API. Version 0.0.3 is the current source version; later documentation corrections are tracked in the [documentation audit](docs/documentation-audit.md), separately from the dated release record.
+Start with [setup](docs/setup.md), then [operations and recovery](docs/operations.md). [Architecture](docs/architecture.md#contracts-and-state-provenance) defines what launch, readiness and recording evidence mean; [testing](docs/testing.md#documentation-validation) explains offline checks and CI limits. This workstation tool has no continuous deployment or order API. See the [documentation audit](docs/documentation-audit.md) for the earlier source and guide review.

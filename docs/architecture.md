@@ -77,6 +77,8 @@ flowchart TD
     F --> I[Private app and vendor logs]
 ```
 
+PowerShell workers launch noninteractively through a no-console process. The returned process handle carries the exit status used by the aggregate wait.
+
 The 800 ms dispatch stagger limits simultaneous startup pressure but is not a dependency graph. The aggregate deadline is created after dispatch and shared across child waits; it is not a cancellation deadline propagated into each worker. Individual starter timeouts are process/readiness waits, and login workers have their own bounds. A slow or timed-out worker can continue after the calling group returns. This preserves a partially authenticated desktop rather than killing applications automatically.
 
 Individual starters use the launch/reuse boolean to avoid re-authenticating an existing app. Groups suppress individual workers only when a listed coordinator covers them. Thus extra/all groups can still run multiple individual login workers; their nonblocking UI mutex can reject contention. Only `complete-us-login.ps1` explicitly waits for Futubull and then thinkorswim, collecting failures from both. The full group is not equivalent to starting CN and US with their coordinators.
