@@ -28,7 +28,7 @@ The existing ignored `ibc/StartGateway.bat` and `ibc/StartTWS.bat` embed absolut
 
 Do not move the checkout or runtime folders without manually reviewing those integrations. IBC can rename `tws.exe`/`ibgateway.exe` to `tws1.exe`/`ibgateway1.exe`; direct-launch selection accepts both names.
 
-Private scratch scripts/screenshots already in `logs/` are not maintained source. They were left in place, not run, mass-deleted, or promoted into commits. If archival is needed, do it separately with a private destination and reviewed retention policy.
+Private scratch scripts/screenshots already in `logs/` are not maintained source. Keep diagnostics on the workstation or in a private backup.
 
 ## Regression fixes
 
@@ -102,4 +102,4 @@ Credential flow is user-bound DPAPI → exact field selection → escaped plaint
 
 ## Source and release migration
 
-A source-only release changes scripts, config defaults and guides. It does not upgrade vendor clients, migrate credentials, register tasks, rewrite IBC runtime batches, or activate a desktop. Version 0.0.3 adds maintenance recording and conflict-preserving IBKR starts: operators previously relying on automatic client closure must explicitly resolve the conflict, and maintenance can now fail its wait when OBS recording cannot be verified. API services already started remain running on such failure. See [release history](release-0.0.3.md) for dated test/publication evidence and [current documentation audit](documentation-audit.md) for later corrections.
+A source-only release changes scripts, config defaults and guides. It does not upgrade vendor clients, migrate credentials, register tasks, rewrite IBC runtime batches, or activate a desktop. Version 0.0.3 adds maintenance recording and conflict-preserving IBKR starts: operators previously relying on automatic client closure must explicitly resolve the conflict, and maintenance can now fail its wait when OBS recording cannot be verified. API services already started remain running on such failure. See the [0.0.3 changes](release-0.0.3.md), [0.0.4 worker changes](release-0.0.4.md) and [source release and recovery procedure](releasing.md).

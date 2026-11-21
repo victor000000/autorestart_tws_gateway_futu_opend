@@ -27,7 +27,7 @@ Run from the repository root in 64-bit Windows PowerShell 5.1, for example `.\st
 | `show-gateway-window.ps1` | Restore Futu OpenD and Gateway windows |
 | `gateway-tray.ps1` | Gateway tray helper; also started after Gateway readiness |
 
-Market, maintenance, and extra group commands accept `-Wait` and `-TimeoutSeconds` (default 600, range 1–3600). Without `-Wait`, success means dispatch only. The full-group command accepts these parameters but forces waiting even with `-Wait:$false`. A wait timeout does not terminate workers or applications. Restart commands dispatch that full-group worker asynchronously, so their return does not confirm startup completion.
+Market, maintenance, and extra group commands accept `-Wait` and `-TimeoutSeconds` (default 600, range 1–3600). Without `-Wait`, success means dispatch only. The full-group command accepts these parameters but forces waiting even with `-Wait:$false`. The aggregate timer starts after dispatch. A timeout leaves unfinished workers and applications running. Restart commands dispatch that full-group worker asynchronously, so their return does not confirm startup completion.
 
 `start-shinny.ps1`, `start-yongchun.ps1`, `start-schwab.ps1`, and `start-futubull.ps1` run their login worker by default after launching the application; `-NoLogin` skips it. The app is only logged in when this call actually launched it — an already-running application is left alone (run `login-zsqh-clients.ps1`, `login-thinkorswim.ps1`, or `login-futubull.ps1` directly instead). Group dispatch adds `-NoLogin` for starters whose application is already covered by a login worker in that group ([config/logins.psd1](../config/logins.psd1)), to avoid duplicate ownership inside that group. Separate concurrent group invocations can still contend for the shared desktop input lock. Re-running a group whose clients are already authenticated stays successful: the ZSQH worker recognizes 快期3 by its live main window and 咏春大师2 by its login form being hidden to the tray, and sends no input in either case.
 
@@ -39,29 +39,33 @@ Starting a workspace also starts OBS recording. `start-obs.ps1` verifies the sta
 
 | Location | Use |
 | --- | --- |
-| `logs/apps.log` | Group dispatch/completion, ordinary launches, auxiliary stops, tray events, OBS recording start |
+| `logs/apps.log` | Group dispatch and completion, TWS launch or reuse, ordinary launches, auxiliary stops, Gateway tray and OBS recording |
+| `logs/zsqh-login.log` | 快期3/Q73N and 咏春大师2/AlgoMaster login observations |
+| `logs/futunn-login.log` | Futubull login attempt and whether its workspace could be verified |
+| `logs/thinkorswim-login.log` | thinkorswim login steps and requests for manual attention |
 | `%APPDATA%\obs-studio\logs\*.txt` | OBS's own log; `start-obs.ps1` reads its Recording Start/Stop markers and output path to verify recording |
-| `logs/ibgateway.log` | Gateway launch route and API readiness |
+| `logs/ibgateway.log` | Live Gateway launch route and port 4001 readiness |
+| `logs/ibgateway-paper.log` | Dedicated paper Gateway preparation and port 4002 readiness |
 | `logs/futu-opend.log` | OpenD readiness and window handling |
 | `logs/autostart.log` | Default shared log, maintenance stops and task administration |
 | `logs/ibc/` | Locally configured IBC diagnostics |
 | `C:\Jts\ibgateway\1051\launcher.log` | Vendor Gateway authentication log at the default install |
 | Other files under `logs/` | App-specific login logs and opt-in diagnostic captures |
 
-Read recent project output without printing credential files:
+Compare timestamps with the start of the command under investigation. For a waited group, look for the matching group’s `workers finished` entry. For a group that includes OBS, `OBS recording started` records a new recording and `OBS is already running and recording` records reuse. Both carry the output path in the local log.
 
 ```powershell
 Get-Content .\logs\apps.log -Tail 60
 Get-Content .\logs\ibgateway.log -Tail 60
 ```
 
-Process presence is sufficient for ordinary starters. API starters additionally require listener ownership and a successful local TCP connection. Neither confirms upstream brokerage health, correct account, market-data permissions, or every login worker's authentication state. Check those in the vendor application. Logs and screenshots can contain account context; review/redact before sharing.
+Report application launch, API readiness, brokerage authentication and OBS recording from their respective checks. Futubull can exit successfully after observing an unrecognized screen without sending input. Verify the session in the client when its worker reports an unverified state. Keep runtime output and screenshots on the workstation.
 
 ## Troubleshooting
 
 | Symptom | Check / next action |
 | --- | --- |
-| Group returns immediately | Add `-Wait` to the original command to observe worker exits. Existing apps are generally reused. |
+| Group returns immediately | Check this run’s timestamps and workers first. Use `-Wait` on the next requested launch after the existing group finishes. |
 | 快期3/Q73N does not start | Check `%APPDATA%\Q73N_cnzsqh_3_standard\dir.xml`: `<current>` names the installed build, while a newer directory can hold only an unsigned upgrade stub. See [install paths](setup.md#install-paths-and-configuration). |
 | Wait times out | Inspect visible login/passkey/MFA prompts and app logs. Workers remain running; a retry is not cancellation. |
 | Gateway/OpenD process exists but readiness fails | Verify login and configured API port, then check listener ownership. Another process using 4001/11111 does not count. |
@@ -70,10 +74,10 @@ Process presence is sufficient for ordinary starters. API starters additionally 
 | Credential store unavailable after moving user/machine | DPAPI is bound to its Windows context. Recreate the IBKR entry with the updater under the intended user; do not print or hand-copy decrypted secrets. |
 | IBC config write fails | Check private-folder permissions and credential validity. Failed publication is an error; do not make the folder broadly writable. |
 | GUI worker declines input or login is unverified | Complete login manually; inspect the app-specific log. Do not loosen fingerprints or repeatedly guess clicks. |
-| OBS is running but not recording | Start recording in OBS, or close OBS and rerun `start-obs.ps1`; `-NoRecord` starts OBS without the recording check. This launcher never sends input to OBS. |
+| OBS is running but not recording | Start recording in the existing OBS session and confirm the output in OBS. Leave the recorder open. Use `-NoRecord` only for a deliberate individual start without a recording requirement. |
 | Hidden Gateway prompt | Run `.\show-gateway-window.ps1`; complete authentication manually. |
 | Stopped process returns | Review local IBC/external watchdog settings. Unknown replacement processes are not swept up by shutdown. |
-| Scheduled startup does not run | Inspect `TradingApps-Autostart` in Task Scheduler. Registration defaults to disabled; the trigger is user logon with a 20-second delay. |
+| Scheduled startup does not run | Check the task state, registered action and last run time using the commands below. Registration defaults to disabled. The trigger is the registering user’s logon with a 20-second delay. |
 | Validation says pinned modules are missing | Explicitly run `tools/Install-TestDependencies.ps1`, then retry `tools/Test-Project.ps1`. See [testing](testing.md). |
 
 ## Manual authentication stays manual
@@ -100,17 +104,30 @@ Futubull has no committed, verified workspace fingerprint. Its fallback can reco
 
 Auxiliary stops include TradingView, thinkorswim, wh6, AlgoMaster, Q73N, Futubull, and IBKR Desktop. Excel/OBS are deliberately protected. Standalone TWS/Double Commander are not implicitly included in auxiliary stop policy. Captured process IDs and start times are revalidated; new/reused identities are not swept up by a later name match. IBC Java identities require the exact main-class marker.
 
+The `IBGateway` and `Both` targets collect direct Gateway processes and every IBC Gateway process with the matching main class. That selection includes live and dedicated paper Gateways. Both restart commands use `-Target Both` and then dispatch the full group. Check the scope before authorizing any stop when both environments are running.
+
 Graceful closure is attempted before the existing bounded force phase. Force can lose unsaved application state or disconnect clients; use these commands only when intended. Root wrappers preserve errors, and restart launch is cancelled if a stop fails.
 
 A local IBC batch or external watchdog may respawn a stopped process. The scripts do not indiscriminately kill cmd/Java/powershell parents or unknown replacement processes. Review the supervisor configuration manually if a restart does not stay stopped. TWS/Desktop/Gateway sharing an IBKR login can displace one another's sessions; do not assume simultaneous sessions are supported. Before a new launch, TWS rejects a running Desktop and Desktop rejects running TWS/Gateway sessions. These guards do not close clients. Already-running target applications are reused. TWS and Gateway do not block one another locally; no global mutex prevents an external launcher racing a conflict check. Shared-credential conflicts can therefore still occur, particularly in the full group.
 
 ## Tasks, tray, runtime maintenance
 
-Repository edits do not change existing task state. Inspect Task Scheduler for the current machine state. Running the manual setup command creates or replaces `TradingApps-Autostart` using an interactive current-user logon trigger, a 20-second delay, and limited privileges. The task launches the full group and is disabled unless explicitly passed `-Enable`; registration errors terminate instead of creating an unexpected Startup shortcut.
+Read the current task settings under the Windows user who registered it.
+
+```powershell
+$task = Get-ScheduledTask -TaskName 'TradingApps-Autostart'
+$task | Select-Object TaskName, State
+$task.Actions | Select-Object Execute, Arguments
+Get-ScheduledTaskInfo -TaskName $task.TaskName | Select-Object LastRunTime, LastTaskResult
+```
+
+Compare the action and its path with the intended checkout. `LastTaskResult` reports the registered executable’s exit status. If an installation uses `conhost.exe --headless` as the task action, it can report zero after a PowerShell worker fails. Match the run time to the group completion and app logs. Keep task output local.
+
+Running the manual setup command creates or replaces `TradingApps-Autostart` using an interactive current-user logon trigger, a 20-second delay, and limited privileges. The task launches the full group and is disabled unless explicitly passed `-Enable`; registration errors terminate instead of creating an unexpected Startup shortcut.
 
 The tray helper reports expected-process/listener presence, not brokerage health. Exit removes only the helper/icon and restores relevant windows; it does not stop Gateway. New icons may be hidden by Windows under the tray overflow chevron. Promote through Windows Taskbar settings if desired; registry promotion hacks are not used.
 
-The ignored IBC runtime contains locally customized absolute paths. Back it up privately before updates or moving the repository; a fresh upstream extraction is not necessarily equivalent. Keep private diagnostics out of Git. No runtime folder or historical screenshot was automatically deleted during restructuring.
+The ignored IBC runtime contains locally customized absolute paths. Back it up privately before updates or moving the repository; a fresh upstream extraction is not necessarily equivalent. Keep private diagnostics and runtime backups outside Git.
 
 ### Dedicated paper Gateway
 
@@ -140,8 +157,7 @@ entire result to equal its existing expected paper account list. Never change
 that allowlist to fit the observed session. Enabling order submission is a
 separate explicit operator decision; this preparation does not enable it.
 
-An earlier workstation had a WSL user unit invoking paper startup at boot. That is machine-specific history, not a component installed or verified by this repository. Inspect any external supervisor independently; source changes do not register, enable, start, or restart it. The test suite covers mode/port isolation, live-batch preservation, ownership,
-credential failures, and prepare-only behavior using synthetic fixtures.
+If paper Gateway starts again after a stop, inspect the locally configured supervisor. Confirm the intended instance and its owner before changing a scheduled task or service.
 
 The separate settings/log directories follow the
 [IBC multiple-instance guidance](https://github.com/IbcAlpha/IBC/blob/master/userguide.md#multiple-ibc-instances).
@@ -154,7 +170,7 @@ The separate settings/log directories follow the
 4. If a client is already running, preserve it. Request an explicit stop/restart only when required operationally; a start request does not authorize eviction. Never restart OBS to force recording. An already-running recording is accepted only when its newest log reports recording with an output path and no failure.
 5. After a failure, verify successful workers independently. Aggregate failure is not rollback: OpenD/Gateway can be healthy while OBS or another worker failed. Restarting the whole workspace can repeat already-completed actions.
 
-For a source rollback, retain private IBC/settings/config and the current dirty checkout first; select a previously reviewed source revision in a separate checkout for offline inspection. Local IBC absolute paths require review before using another checkout. A Git rollback does not undo registry/task edits, authentication, launched processes, recordings, or broker sessions. Restore operational state through explicit local actions, not an automatic source rollback hook.
+For a source rollback, validate the chosen revision in a separate checkout and review the local IBC paths and registered task before switching. Preserve open sessions and recordings while diagnosing the incident. [Source rollback](releasing.md#recover-a-previous-version)
 
 ### Other public tools and administrative commands
 
@@ -162,7 +178,7 @@ The complete command-to-source mapping is [entrypoints.psd1](../config/entrypoin
 
 | Commands | Effect and boundary |
 | --- | --- |
-| `login-futubull.ps1`, `login-thinkorswim.ps1`, `login-zsqh-clients.ps1` | Explicit authentication workers; can submit credentials; use only in the intended idle desktop. TestOnly observations are not offline unit tests. |
+| `login-futubull.ps1`, `login-thinkorswim.ps1`, `login-zsqh-clients.ps1` | Use one authentication worker at a time in the intended idle desktop. Futubull and thinkorswim support `-TestOnly`. ZSQH accepts `-Apps Both`, `-Apps Q73N` or `-Apps AlgoMaster` and can submit credentials. |
 | `update-ibkr-credentials.ps1` | Copies the configured live IBKR item into CurrentUser DPAPI storage; may require 1Password authorization. |
 | `setup-autostart-task.ps1` | Explicit task registration/replacement; disabled unless `-Enable`. |
 | `enable-win-autologon.ps1` | Elevated manual registry administration; `-Disable` disables/removes relevant stored state. Never part of launch or CI. |
