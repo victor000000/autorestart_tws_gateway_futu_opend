@@ -151,6 +151,63 @@ Describe 'Starter auto-login defaults' {
     }
 }
 
+Describe 'Yongchun launch gates with fake network boundaries' {
+    BeforeAll {
+        $script:YongchunStarter = Join-Path $RepositoryRoot 'scripts/apps/start-yongchun.ps1'
+        # Find-NetRoute ships with Windows NetTCPIP; Mock needs an existing command.
+        if (-not (Get-Command Find-NetRoute -ErrorAction SilentlyContinue)) {
+            function global:Find-NetRoute { param($RemoteIPAddress) }
+        }
+    }
+    BeforeEach {
+        Mock Write-AppLog {}
+        Mock Start-Sleep {}
+        Mock Invoke-AppLogin { throw 'must not log in under -NoLogin' }
+        Mock Get-Process { $null }
+        Mock Start-ConfiguredApplication { $true }
+        Mock Test-PortListening { throw 'proxy gate must not be probed' }
+        Mock Find-NetRoute { throw 'route gate must not be probed' }
+    }
+    It 'requires TradingHost and RouteInterface together before launching' {
+        { & $YongchunStarter -TradingHost '192.0.2.10' -NoLogin } | Should -Throw '*together*'
+        { & $YongchunStarter -RouteInterface 'SyntheticVpn' -NoLogin } | Should -Throw '*together*'
+        Should -Invoke Start-ConfiguredApplication -Times 0
+    }
+    It 'reuses a running client without probing any gate' {
+        Mock Get-Process { [pscustomobject]@{ Id = 1 } }
+        Mock Start-ConfiguredApplication { $false }
+        & $YongchunStarter -ProxyPort 7890 -TradingHost '192.0.2.10' -RouteInterface 'SyntheticVpn' -NoLogin
+        Should -Invoke Test-PortListening -Times 0
+        Should -Invoke Find-NetRoute -Times 0
+        Should -Invoke Start-ConfiguredApplication -Times 1
+    }
+    It 'launches once the proxy listens and every host routes through the interface' {
+        Mock Test-PortListening { $true }
+        Mock Find-NetRoute {
+            [pscustomobject]@{ DestinationPrefix = '0.0.0.0/0'; InterfaceAlias = 'SyntheticVpn' }
+        }
+        & $YongchunStarter -ProxyPort 7890 -TradingHost '192.0.2.10', '192.0.2.11' -RouteInterface 'SyntheticVpn' -NoLogin
+        Should -Invoke Find-NetRoute -Times 2 -Exactly
+        Should -Invoke Test-PortListening -Times 1 -ParameterFilter { $Port -eq 7890 }
+        Should -Invoke Start-ConfiguredApplication -Times 1 -ParameterFilter { $Name -eq 'yongchun' }
+    }
+    It 'fails closed without launching when the route uses another interface' {
+        Mock Find-NetRoute {
+            # Find-NetRoute also emits the source-address object, which has no prefix.
+            [pscustomobject]@{ DestinationPrefix = '0.0.0.0/0'; InterfaceAlias = 'Ethernet' }
+            [pscustomobject]@{ DestinationPrefix = $null; InterfaceAlias = 'SyntheticVpn' }
+        }
+        { & $YongchunStarter -TradingHost '192.0.2.10' -RouteInterface 'SyntheticVpn' -TimeoutSeconds 1 -NoLogin } |
+            Should -Throw '*route to 192.0.2.10 on SyntheticVpn is unavailable*'
+        Should -Invoke Start-ConfiguredApplication -Times 0
+    }
+    It 'fails closed without launching when the proxy never listens' {
+        Mock Test-PortListening { $false }
+        { & $YongchunStarter -ProxyPort 7890 -TimeoutSeconds 1 -NoLogin } | Should -Throw '*proxy on port 7890 is unavailable*'
+        Should -Invoke Start-ConfiguredApplication -Times 0
+    }
+}
+
 Describe 'Configured application launch reporting' {
     BeforeEach {
         Mock Write-AppLog {}
