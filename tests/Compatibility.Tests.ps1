@@ -10,12 +10,12 @@ Describe 'Group contracts and worker results' {
         Mock Start-ProjectScript { [pscustomobject]@{Id=123} }
         Mock Wait-ProjectProcesses {}
     }
-    It 'starts maintenance API applications and OBS recording' {
+    It 'starts only the maintenance API applications' {
         Invoke-AppGroup -Name maintenance
-        Should -Invoke Start-ProjectScript -Times 3
+        Should -Invoke Start-ProjectScript -Times 2 -Exactly
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-futu-opend.ps1' }
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-ibgateway.ps1' }
-        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-obs.ps1' }
+        Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'start-obs.ps1' }
         Should -Invoke Wait-ProjectProcesses -Times 0
     }
     It 'uses TWS instead of IBKR Desktop and serializes US logins' {
@@ -25,9 +25,16 @@ Describe 'Group contracts and worker results' {
         Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'start-ibkr-desktop.ps1' }
         Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'login-thinkorswim.ps1' }
     }
+    It 'includes Futubull in CN and serializes CN logins' {
+        Invoke-AppGroup -Name cn
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-futubull.ps1' }
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'complete-cn-login.ps1' }
+        Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'login-zsqh-clients.ps1' }
+        Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'login-futubull.ps1' }
+    }
     It 'waits and aggregates workers only when requested' {
         Invoke-AppGroup -Name maintenance -Wait
-        Should -Invoke Wait-ProjectProcesses -Times 1 -ParameterFilter { $Processes.Count -eq 3 }
+        Should -Invoke Wait-ProjectProcesses -Times 1 -ParameterFilter { $Processes.Count -eq 2 }
     }
     It 'propagates a failed dispatch rather than logging success' {
         Mock Start-ProjectScript { throw 'synthetic dispatch failure' }
@@ -131,7 +138,10 @@ Describe 'Starter auto-login defaults' {
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter {
             $Name -eq 'start-yongchun.ps1' -and $ScriptArguments -contains '-NoLogin'
         }
-        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'login-zsqh-clients.ps1' }
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter {
+            $Name -eq 'start-futubull.ps1' -and $ScriptArguments -contains '-NoLogin'
+        }
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'complete-cn-login.ps1' }
     }
     It 'keeps the starter login in a group without a covering worker' {
         Invoke-AppGroup -Name extra

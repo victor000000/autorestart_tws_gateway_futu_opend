@@ -8,11 +8,12 @@ Run from the repository root in 64-bit Windows PowerShell 5.1, for example `.\st
 
 | Command | Scope / options |
 | --- | --- |
-| `start-data-maintenance.ps1` | Futu OpenD + Gateway + OBS recording |
-| `start-cn-market.ps1` | CN apps + ZSQH login worker |
+| `start-data-maintenance.ps1` | Futu OpenD + Gateway |
+| `start-cn-market.ps1` | CN apps including Futubull + sequential ZSQH/Futubull login workers |
 | `start-us-market.ps1` | US apps including TWS + sequential Futubull/thinkorswim login workers |
 | `autostart-extra-apps.ps1` | Extra group from `config/groups.psd1`; includes TWS, excludes API services and group login coordinators; individual starters may dispatch login workers |
 | `autostart-trading-apps.ps1` | Full group: maintenance + extra apps; does not include group login coordinators; individual starters may dispatch login workers; always waits |
+| `complete-cn-login.ps1` | ZSQH clients then Futubull login workers; waits for each; does not launch the apps |
 | `complete-us-login.ps1` | Futubull then thinkorswim login workers; waits for each; does not launch the apps |
 | `start-ibgateway.ps1` | `-TimeoutSeconds 300` default; `-UseDirectExe` for manual live login; `-Paper` and optional `-PrepareOnly` for dedicated paper mode |
 | `start-futu-opend.ps1` | `-TimeoutSeconds 180` default |
@@ -29,11 +30,13 @@ Run from the repository root in 64-bit Windows PowerShell 5.1, for example `.\st
 
 Market, maintenance, and extra group commands accept `-Wait` and `-TimeoutSeconds` (default 600, range 1–3600). Without `-Wait`, success means dispatch only. The full-group command accepts these parameters but forces waiting even with `-Wait:$false`. A wait timeout does not terminate workers or applications. Restart commands dispatch that full-group worker asynchronously, so their return does not confirm startup completion.
 
+For a proxy-routed 咏春大师2 installation, `start-yongchun.ps1 -ProxyPort <port>` waits for the local proxy before opening AlgoMaster. In PowerShell, `-TradingHost '115.238.34.142','61.164.40.171','115.238.34.143' -RouteInterface 'YongchunBJ'` waits until Windows selects the Beijing adapter for the discovery server and both trading gateways. To apply these gates to `start-cn-market.ps1` as well, set `ProxyPort`, `TradingHost`, and `RouteInterface` on the `yongchun` entry in [config/apps.psd1](../config/apps.psd1); parameters override them. The gates share `-TimeoutSeconds` with the launch and are skipped when AlgoMaster is already running. The login worker fills the saved credentials. When the broker displays a verification challenge, complete it and submit in the AlgoMaster login window. The worker observes the result of that submission.
+
 `start-shinny.ps1`, `start-yongchun.ps1`, `start-schwab.ps1`, and `start-futubull.ps1` run their login worker by default after launching the application; `-NoLogin` skips it. The app is only logged in when this call actually launched it — an already-running application is left alone (run `login-zsqh-clients.ps1`, `login-thinkorswim.ps1`, or `login-futubull.ps1` directly instead). Group dispatch adds `-NoLogin` for starters whose application is already covered by a login worker in that group ([config/logins.psd1](../config/logins.psd1)), to avoid duplicate ownership inside that group. Separate concurrent group invocations can still contend for the shared desktop input lock. Re-running a group whose clients are already authenticated stays successful: the ZSQH worker recognizes 快期3 by its live main window and 咏春大师2 by its login form being hidden to the tray, and sends no input in either case.
 
-Workers launch in separate Windows PowerShell processes with a short stagger. Membership order is not a dependency/readiness barrier. Only the US login coordinator explicitly serializes its two login workers. Do not run competing GUI login workflows at once.
+Workers launch in separate Windows PowerShell processes with a short stagger. Membership order is not a dependency/readiness barrier. Each login coordinator (CN and US) explicitly serializes its own login workers. Do not run competing GUI login workflows at once.
 
-Starting a workspace also starts OBS recording. `start-obs.ps1` verifies the start in the OBS log instead of assuming it, and an OBS that is already running cannot be told to record from its command line: when it is not recording, the starter fails rather than reporting a start that did not happen.
+The CN, US, extra, and full groups also start OBS recording. `start-obs.ps1` verifies the start in the OBS log instead of assuming it, and an OBS that is already running cannot be told to record from its command line: when it is not recording, the starter fails rather than reporting a start that did not happen.
 
 ## Logs and readiness
 

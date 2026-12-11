@@ -12,10 +12,10 @@ function Register-TradingAutostartTask {
     $taskName = 'TradingApps-Autostart'
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $scriptPath = Join-Path $ProjectRoot 'autostart-trading-apps.ps1'
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
+    $arguments = "--headless `"$psExe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`""
     $userId = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     try {
-        $action = New-ScheduledTaskAction -Execute $psExe -Argument $arguments -ErrorAction Stop
+        $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\conhost.exe") -Argument $arguments -ErrorAction Stop
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId -ErrorAction Stop
         $trigger.Delay = 'PT20S'
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) -ErrorAction Stop
