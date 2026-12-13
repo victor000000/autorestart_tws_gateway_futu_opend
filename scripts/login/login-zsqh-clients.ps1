@@ -222,6 +222,11 @@ function Invoke-AlgoMasterLogin {
         $idEdit = Find-ByAId $Win 'text_id'
         $pwdEdit = Find-ByAId $Win 'text_pwd'
         $capEdit = Find-ByAId $Win 'text_captcha'
+        # The verification control can lag the rest of the form on first render.
+        for ($attempt = 0; -not $capEdit -and $attempt -lt 5; $attempt++) {
+            Start-Sleep -Seconds 1
+            $capEdit = Find-ByAId $Win 'text_captcha'
+        }
         $loginBtn = Find-ByAId $Win 'btn_login'
         if (-not $Account -or -not $Password -or -not $idEdit -or -not $pwdEdit -or -not $loginBtn) { Write-AppLog 'AlgoMaster: required login controls or credentials missing' $logName; return $false }
 
@@ -231,20 +236,16 @@ function Invoke-AlgoMasterLogin {
         $pwdOk = Set-EditValue $pwdEdit $Password
         if (-not $pwdOk) { Write-AppLog 'AlgoMaster: could not set password' $logName; return $false }
 
-        # captcha digits are exposed as text1..text4
-        $cap = ''
-        foreach ($i in 1..4) {
-            $t = Find-ByAId $Win "text$i"
-            if ($t) { $cap += $t.Current.Name } else { $cap = ''; break }
-        }
-        if ($cap) {
-            if ($capEdit) {
-                $capOk = Set-EditValue $capEdit $cap
-                if (-not $capOk) { Write-AppLog 'AlgoMaster: could not set captcha' $logName; return $false }
-            } else { Write-AppLog 'AlgoMaster: captcha shown but input field missing' $logName; return $false }
-        } else {
-            Write-AppLog 'AlgoMaster: captcha digits unreadable; manual verification required' $logName
+        # A missing captcha control means the form is not fully readable; never
+        # submit credentials without knowing whether verification is required.
+        if (-not $capEdit) {
+            Write-AppLog 'AlgoMaster: verification control unreadable; credentials filled but not submitted. Complete login manually.' $logName
             return $false
+        }
+        if (-not $capEdit.Current.IsOffscreen) {
+            Write-AppLog 'AlgoMaster: credentials filled. Complete verification and submit in the login window.' $logName
+            # AutoLogin-AlgoMaster continues to observe this window for completion.
+            return $true
         }
 
         $rem = Find-ByAId $Win 'checkbox_rememberPwd'
@@ -293,7 +294,7 @@ function AutoLogin-AlgoMaster {
     $loginHwnd = $login.Handle
     if ($loginHwnd -eq [IntPtr]::Zero -or -not [ZsqhWin32]::IsWindowVisible($loginHwnd)) { return $false }
     if (-not (Invoke-AlgoMasterLogin $login.Window $Creds.Account $Creds.TradingPassword)) { return $false }
-    $wait = (Get-Date).AddSeconds(90)
+    $wait = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $wait) {
         Start-Sleep -Seconds 5
         $proc.Refresh()
@@ -307,7 +308,7 @@ function AutoLogin-AlgoMaster {
             return $true
         }
     }
-    Write-AppLog 'AlgoMaster: login window still visible after 90s; check manually' $logName
+    Write-AppLog "AlgoMaster: login window still visible after ${TimeoutSeconds}s; check manually" $logName
     return $false
 }
 

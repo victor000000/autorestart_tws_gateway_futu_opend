@@ -1,4 +1,5 @@
 ﻿@{
+    'complete-cn-login.ps1' = 'scripts/groups/complete-cn-login.ps1'
     'complete-us-login.ps1' = 'scripts/groups/complete-us-login.ps1'
     'autostart-extra-apps.ps1' = 'scripts/groups/autostart-extra-apps.ps1'
     'autostart-trading-apps.ps1' = 'scripts/groups/autostart-trading-apps.ps1'

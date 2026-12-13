@@ -10,12 +10,12 @@ Describe 'Group contracts and worker results' {
         Mock Start-ProjectScript { [pscustomobject]@{Id=123} }
         Mock Wait-ProjectProcesses {}
     }
-    It 'starts maintenance API applications and OBS recording' {
+    It 'starts only the maintenance API applications' {
         Invoke-AppGroup -Name maintenance
-        Should -Invoke Start-ProjectScript -Times 3
+        Should -Invoke Start-ProjectScript -Times 2 -Exactly
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-futu-opend.ps1' }
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-ibgateway.ps1' }
-        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-obs.ps1' }
+        Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'start-obs.ps1' }
         Should -Invoke Wait-ProjectProcesses -Times 0
     }
     It 'uses TWS instead of IBKR Desktop and serializes US logins' {
@@ -25,9 +25,16 @@ Describe 'Group contracts and worker results' {
         Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'start-ibkr-desktop.ps1' }
         Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'login-thinkorswim.ps1' }
     }
+    It 'includes Futubull in CN and serializes CN logins' {
+        Invoke-AppGroup -Name cn
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'start-futubull.ps1' }
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'complete-cn-login.ps1' }
+        Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'login-zsqh-clients.ps1' }
+        Should -Invoke Start-ProjectScript -Times 0 -ParameterFilter { $Name -eq 'login-futubull.ps1' }
+    }
     It 'waits and aggregates workers only when requested' {
         Invoke-AppGroup -Name maintenance -Wait
-        Should -Invoke Wait-ProjectProcesses -Times 1 -ParameterFilter { $Processes.Count -eq 3 }
+        Should -Invoke Wait-ProjectProcesses -Times 1 -ParameterFilter { $Processes.Count -eq 2 }
     }
     It 'propagates a failed dispatch rather than logging success' {
         Mock Start-ProjectScript { throw 'synthetic dispatch failure' }
@@ -131,13 +138,73 @@ Describe 'Starter auto-login defaults' {
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter {
             $Name -eq 'start-yongchun.ps1' -and $ScriptArguments -contains '-NoLogin'
         }
-        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'login-zsqh-clients.ps1' }
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter {
+            $Name -eq 'start-futubull.ps1' -and $ScriptArguments -contains '-NoLogin'
+        }
+        Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'complete-cn-login.ps1' }
     }
     It 'keeps the starter login in a group without a covering worker' {
         Invoke-AppGroup -Name extra
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter {
             $Name -eq 'start-futubull.ps1' -and $ScriptArguments -notcontains '-NoLogin'
         }
+    }
+}
+
+Describe 'Yongchun launch gates with fake network boundaries' {
+    BeforeAll {
+        $script:YongchunStarter = Join-Path $RepositoryRoot 'scripts/apps/start-yongchun.ps1'
+        # Find-NetRoute ships with Windows NetTCPIP; Mock needs an existing command.
+        if (-not (Get-Command Find-NetRoute -ErrorAction SilentlyContinue)) {
+            function global:Find-NetRoute { param($RemoteIPAddress) }
+        }
+    }
+    BeforeEach {
+        Mock Write-AppLog {}
+        Mock Start-Sleep {}
+        Mock Invoke-AppLogin { throw 'must not log in under -NoLogin' }
+        Mock Get-Process { $null }
+        Mock Start-ConfiguredApplication { $true }
+        Mock Test-PortListening { throw 'proxy gate must not be probed' }
+        Mock Find-NetRoute { throw 'route gate must not be probed' }
+    }
+    It 'requires TradingHost and RouteInterface together before launching' {
+        { & $YongchunStarter -TradingHost '192.0.2.10' -NoLogin } | Should -Throw '*together*'
+        { & $YongchunStarter -RouteInterface 'SyntheticVpn' -NoLogin } | Should -Throw '*together*'
+        Should -Invoke Start-ConfiguredApplication -Times 0
+    }
+    It 'reuses a running client without probing any gate' {
+        Mock Get-Process { [pscustomobject]@{ Id = 1 } }
+        Mock Start-ConfiguredApplication { $false }
+        & $YongchunStarter -ProxyPort 7890 -TradingHost '192.0.2.10' -RouteInterface 'SyntheticVpn' -NoLogin
+        Should -Invoke Test-PortListening -Times 0
+        Should -Invoke Find-NetRoute -Times 0
+        Should -Invoke Start-ConfiguredApplication -Times 1
+    }
+    It 'launches once the proxy listens and every host routes through the interface' {
+        Mock Test-PortListening { $true }
+        Mock Find-NetRoute {
+            [pscustomobject]@{ DestinationPrefix = '0.0.0.0/0'; InterfaceAlias = 'SyntheticVpn' }
+        }
+        & $YongchunStarter -ProxyPort 7890 -TradingHost '192.0.2.10', '192.0.2.11' -RouteInterface 'SyntheticVpn' -NoLogin
+        Should -Invoke Find-NetRoute -Times 2 -Exactly
+        Should -Invoke Test-PortListening -Times 1 -ParameterFilter { $Port -eq 7890 }
+        Should -Invoke Start-ConfiguredApplication -Times 1 -ParameterFilter { $Name -eq 'yongchun' }
+    }
+    It 'fails closed without launching when the route uses another interface' {
+        Mock Find-NetRoute {
+            # Find-NetRoute also emits the source-address object, which has no prefix.
+            [pscustomobject]@{ DestinationPrefix = '0.0.0.0/0'; InterfaceAlias = 'Ethernet' }
+            [pscustomobject]@{ DestinationPrefix = $null; InterfaceAlias = 'SyntheticVpn' }
+        }
+        { & $YongchunStarter -TradingHost '192.0.2.10' -RouteInterface 'SyntheticVpn' -TimeoutSeconds 1 -NoLogin } |
+            Should -Throw '*route to 192.0.2.10 on SyntheticVpn is unavailable*'
+        Should -Invoke Start-ConfiguredApplication -Times 0
+    }
+    It 'fails closed without launching when the proxy never listens' {
+        Mock Test-PortListening { $false }
+        { & $YongchunStarter -ProxyPort 7890 -TimeoutSeconds 1 -NoLogin } | Should -Throw '*proxy on port 7890 is unavailable*'
+        Should -Invoke Start-ConfiguredApplication -Times 0
     }
 }
 

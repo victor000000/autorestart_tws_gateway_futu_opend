@@ -79,7 +79,7 @@ flowchart TD
 
 The 800 ms dispatch stagger limits simultaneous startup pressure but is not a dependency graph. The aggregate deadline is created after dispatch and shared across child waits; it is not a cancellation deadline propagated into each worker. Individual starter timeouts are process/readiness waits, and login workers have their own bounds. A slow or timed-out worker can continue after the calling group returns. This preserves a partially authenticated desktop rather than killing applications automatically.
 
-Individual starters use the launch/reuse boolean to avoid re-authenticating an existing app. Groups suppress individual workers only when a listed coordinator covers them. Thus extra/all groups can still run multiple individual login workers; their nonblocking UI mutex can reject contention. Only `complete-us-login.ps1` explicitly waits for Futubull and then thinkorswim, collecting failures from both. The full group is not equivalent to starting CN and US with their coordinators.
+Individual starters use the launch/reuse boolean to avoid re-authenticating an existing app. Groups suppress individual workers only when a listed coordinator covers them. Thus extra/all groups can still run multiple individual login workers; their nonblocking UI mutex can reject contention. Only `complete-cn-login.ps1` and `complete-us-login.ps1` explicitly wait for their own workers in order, collecting each failure. The full group is not equivalent to starting CN and US with their coordinators.
 
 ## Contracts and state provenance
 
@@ -100,4 +100,4 @@ Credential flow is user-bound DPAPI → exact field selection → escaped plaint
 
 ## Source and release migration
 
-A source-only release changes scripts, config defaults and guides. It does not upgrade vendor clients, migrate credentials, register tasks, rewrite IBC runtime batches, or activate a desktop. Version 0.0.3 adds maintenance recording and conflict-preserving IBKR starts: operators previously relying on automatic client closure must explicitly resolve the conflict, and maintenance can now fail its wait when OBS recording cannot be verified. API services already started remain running on such failure. See [release history](release-0.0.3.md) for dated test/publication evidence and [current documentation audit](documentation-audit.md) for later corrections.
+A source-only release changes scripts, config defaults and guides. It does not upgrade vendor clients, migrate credentials, register tasks, rewrite IBC runtime batches, or activate a desktop. Version 0.0.3 introduced conflict-preserving IBKR starts and added OBS recording to maintenance. The current maintenance group starts only Futu OpenD and IB Gateway. Operators previously relying on automatic client closure must explicitly resolve IBKR conflicts. See [release history](release-0.0.3.md) for dated test/publication evidence and [current documentation audit](documentation-audit.md) for later corrections.

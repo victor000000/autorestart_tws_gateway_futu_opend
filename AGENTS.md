@@ -4,17 +4,19 @@ Repository for launching CN/US trading workspaces on this Windows desktop. Comma
 
 ## "start <workspace>" means start **and** auto-login
 
-When the user says `start cn`, `start us`, `start maintenance`, `start extra`, or just `start`, treat it as: launch the matching group **with `-Wait`**, let the group's login workers authenticate the clients, let OBS start recording, and then report what is running, what is authenticated, and whether OBS is recording.
+When the user says `start cn`, `start us`, `start maintenance`, `start extra`, or just `start`, treat it as: launch the matching group **with `-Wait`**, let the group's login workers authenticate the clients, and report what is running and what is authenticated. For groups that launch OBS, also report whether recording started. `start maintain` is shorthand for `start maintenance`, which starts only Futu OpenD and IB Gateway.
 
 ```powershell
-# CN: Excel, OBS, 快期3/Q73N, 咏春大师2/AlgoMaster, wh6 + ZSQH auto-login
+# CN: Excel, OBS, 快期3/Q73N, 咏春大师2/AlgoMaster, wh6, Futubull + ZSQH/Futubull auto-login
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start-cn-market.ps1 -Wait
 
 # US: Excel, OBS, TWS, thinkorswim, Futubull, TradingView + sequential Logins
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start-us-market.ps1 -Wait
 
-# Everything else
+# Maintenance: Futu OpenD and IB Gateway
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start-data-maintenance.ps1 -Wait
+
+# Extra apps
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\autostart-extra-apps.ps1 -Wait
 ```
 
@@ -27,7 +29,7 @@ Rules that follow from this default:
 5. Never stop, restart, log out, or close a running trading client unless the user asked for it. Excel and OBS are deliberately protected from stop commands.
 6. Keep credentials out of output: never print `secrets/` content or run `show-credentials.ps1`; DPAPI entries are read by the scripts only.
 7. 快期3/Q73N runs from the build named by `%APPDATA%\Q73N_cnzsqh_3_standard\dir.xml` `<current>`, not the newest version directory (a newer one can hold an unsigned upgrade stub).
-8. OBS recording starts with the workspace through OBS's own `--startrecording`; confirm the `OBS recording started` line in `logs/apps.log`. An OBS that is already running cannot be told to record from a command line — report that and let the user decide; never close OBS yourself to restart it.
+8. For groups that launch OBS, recording starts through OBS's own `--startrecording`; confirm the `OBS recording started` line in `logs/apps.log`. An OBS that is already running cannot be told to record from a command line — report that and let the user decide; never close OBS yourself to restart it.
 
 ## When changing code
 

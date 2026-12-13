@@ -27,8 +27,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./start-data-maintenance
 
 | Workspace | Applications |
 | --- | --- |
-| Maintenance | Futu OpenD + IB Gateway 10.51 + OBS (recording) |
-| CN | Excel + OBS (recording) + 快期3/Q73N + 咏春大师2/AlgoMaster + wh6; ZSQH login worker |
+| Maintenance | Futu OpenD + IB Gateway 10.51 |
+| CN | Excel + OBS (recording) + 快期3/Q73N + 咏春大师2/AlgoMaster + wh6 + Futubull; sequential ZSQH/Futubull login workers |
 | US | Excel + OBS (recording) + TWS 10.50 + thinkorswim + Futubull + TradingView; sequential Futubull/thinkorswim login workers |
 
 Group membership is defined in [config/groups.psd1](config/groups.psd1). IBKR Desktop is a separate, manual-login application, launched with `start-ibkr-desktop.ps1`; it is not in the US group and does not expose the TWS API.
@@ -39,7 +39,7 @@ Market and maintenance commands return after dispatch unless `-Wait` is supplied
 
 Ordinary starters check for a process, not an authenticated brokerage session. Maintenance starters require the expected process to own its API listener and accept a TCP connection; upstream connectivity and trading permissions still need verification. Existing processes are generally reused. Excel opens the newest non-lock `.xlsx` in `Documents/trading_logs` only when Excel is not already running.
 
-Starting a workspace also starts OBS recording. `start-obs.ps1` launches OBS with OBS's own `--startrecording` switch, then reads the new OBS log to confirm the recording actually began; pass `-NoRecord` to start OBS without recording. An OBS that is already running cannot be told to record from its command line, so when it is not recording the starter fails instead of reporting a start that did not happen — start recording in OBS, or close OBS and rerun the starter.
+The CN, US, extra, and full groups also start OBS recording. `start-obs.ps1` launches OBS with OBS's own `--startrecording` switch, then reads the new OBS log to confirm the recording actually began; pass `-NoRecord` to start OBS without recording. An OBS that is already running cannot be told to record from its command line, so when it is not recording the starter fails instead of reporting a start that did not happen — start recording in OBS, or close OBS and rerun the starter.
 
 `start-shinny.ps1`, `start-yongchun.ps1`, `start-schwab.ps1`, and `start-futubull.ps1` log the application in by default after they launch it; pass `-NoLogin` to skip the login worker. An application that was already running is not re-authenticated — run `login-zsqh-clients.ps1`, `login-thinkorswim.ps1`, or `login-futubull.ps1` explicitly for that. Groups that dispatch a login coordinator pass `-NoLogin` to their starters, so only one worker drives the shared desktop input lock. Re-running a group whose clients are already authenticated still exits successfully: 快期3 is recognized by its live main window and 咏春大师2 by its hidden login form, and no input is sent. IBKR credential entry remains IBC-driven.
 
