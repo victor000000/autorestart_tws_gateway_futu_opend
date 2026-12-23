@@ -18,7 +18,7 @@ Root `.ps1` files are compatibility entry points, not duplicate business logic. 
 - `src/obs.ps1`: reads OBS's own log to report whether it is recording and which file it writes. Recording is requested only through OBS's `--startrecording` launch switch; no input is sent to OBS.
 - `config/apps.psd1`: non-secret install defaults for ordinary desktop applications. `%APPDATA%` and `%LOCALAPPDATA%` expand at runtime. Gateway/TWS and Excel retain their specialized discovery/launch logic.
 - `config/logins.psd1`: which login worker each starter runs by default, and which group entries already cover that application. Group dispatch turns the coverage into `-NoLogin`, so only one worker drives the shared desktop input lock.
-- `config/groups.psd1`: explicit market membership. US uses TWS; IBKR Desktop is standalone. US GUI login workers execute sequentially; standalone login scripts also share a nonblocking desktop-input mutex.
+- `config/groups.psd1`: explicit market membership. US uses TWS; IBKR Desktop is standalone. CN and US each serialize their own GUI login workers; standalone login scripts also share a nonblocking desktop-input mutex.
 
 CN, US, maintenance, and extra groups are asynchronous unless `-Wait` is supplied. The full-group entry point `autostart-trading-apps.ps1` always waits. Asynchronous group success means dispatch success. `-Wait` also checks worker exits, with a bounded wait. A regular app process being present does not imply an authenticated session. Maintenance API readiness requires an owned listening socket plus a successful TCP connection; it does not establish upstream brokerage health.
 
@@ -52,7 +52,7 @@ The source tree is organized as follows:
 config/              Non-secret app defaults, groups, entry-point map, analyzer policy
 src/                 Shared logging, credentials, processes, and UI helpers
 scripts/apps/        Individual launchers
-scripts/groups/      Group dispatch and US login coordination
+scripts/groups/      Group dispatch and CN/US login coordination
 scripts/login/       Application-specific login flows
 scripts/operations/  Stop/restart, tray, and window commands
 scripts/setup/       Explicit credential, task, and Windows-login administration
@@ -69,7 +69,7 @@ tools/               Validation, dependency bootstrap, wrapper generation
 flowchart TD
     A[Root compatibility command] --> B[Implementation and shared helpers]
     B --> C[Group membership and login suppression]
-    C --> D[Hidden PowerShell child workers]
+    C --> D[Console-free PowerShell child workers]
     D --> E[App launch or reuse]
     E --> F[Per-app readiness or login worker]
     D --> G[Optional aggregate wait]

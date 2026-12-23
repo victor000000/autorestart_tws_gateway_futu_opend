@@ -4,6 +4,18 @@ Version **0.0.3**. See the [release design and review](docs/release-0.0.3.md).
 
 Windows PowerShell scripts for launching CN and US trading workspaces, Futu OpenD, and IB Gateway. Run commands in an interactive Windows desktop under the user who owns the credentials.
 
+## From a clean clone
+
+With Git and 64-bit Windows PowerShell 5.1, start in the parent directory where you want to keep the project.
+
+```powershell
+git clone https://github.com/victor000000/autorestart_tws_gateway_futu_opend.git
+Set-Location autorestart_tws_gateway_futu_opend
+.\tools\Test-Project.ps1 -SkipAnalyzer -SkipTests
+```
+
+This first check needs no vendor software, accounts or test modules. It validates syntax, encoding, generated wrappers and documentation. For full offline tests, follow [Development](#development) below. The launchers require no compilation.
+
 ## Quick start
 
 Complete the [setup checklist](docs/setup.md) before the first launch. From the repository root in **64-bit Windows PowerShell 5.1**, choose one workspace:
@@ -35,7 +47,7 @@ Group membership is defined in [config/groups.psd1](config/groups.psd1). IBKR De
 
 ## Completion and session behavior
 
-Market and maintenance commands return after dispatch unless `-Wait` is supplied. With `-Wait`, worker failures produce a nonzero exit; `-TimeoutSeconds` bounds the aggregate wait (default 600, range 1–3600). A timeout leaves workers and applications running. `autostart-trading-apps.ps1` launches the full group and **always waits**, even without `-Wait`.
+Market and maintenance commands return after dispatch unless `-Wait` is supplied. With `-Wait`, worker failures produce a nonzero exit; `-TimeoutSeconds` bounds the aggregate wait (default 600, range 1–3600). A group timeout leaves workers and applications running. See [coordinator timeouts](docs/operations.md#coordinator-timeouts) before retrying. `autostart-trading-apps.ps1` launches the full group and **always waits**, even without `-Wait`.
 
 Ordinary starters check for a process, not an authenticated brokerage session. Maintenance starters require the expected process to own its API listener and accept a TCP connection; upstream connectivity and trading permissions still need verification. Existing processes are generally reused. Excel opens the newest non-lock `.xlsx` in `Documents/trading_logs` only when Excel is not already running.
 

@@ -64,22 +64,16 @@ function Start-ProjectScript {
     # A $null argument list binds as a single empty string; forwarding that would
     # reach the child as an empty positional value and fail parameter validation.
     $extraArguments = @($ScriptArguments | Where-Object { -not [string]::IsNullOrEmpty($_) })
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NonInteractive', '-File', $path) + $extraArguments
-    $commandLine = ($arguments | ForEach-Object { ConvertTo-NativeArgument -Value $_ }) -join ' '
-    # Each worker gets its own hidden console. Sharing the caller's console
-    # (-NoNewWindow) would deliver the caller's Ctrl+C and console-close events
-    # to dispatched workers, killing asynchronous restarts and unwaited group
-    # workers when the terminal that started them closes.
-    $process = Start-Process -FilePath (Get-PowerShellExecutable) -ArgumentList $commandLine `
-        -WorkingDirectory $ProjectRoot -WindowStyle Hidden -PassThru -ErrorAction Stop
-    if ($PassThru) {
-        # Start-Process -PassThru without -Wait does not keep an exit-code
-        # handle: ExitCode can read $null after the worker exits and
-        # Wait-ProjectProcesses reports a success as a failed worker. Opening
-        # the handle now keeps ExitCode readable.
-        try { $null = $process.Handle } catch { Write-Verbose "Worker handle unavailable; its exit status may be unreadable." }
-        return $process
-    }
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $path) + $extraArguments
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = Get-PowerShellExecutable
+    $startInfo.Arguments = ($arguments | ForEach-Object { ConvertTo-NativeArgument -Value $_ }) -join ' '
+    $startInfo.WorkingDirectory = $ProjectRoot
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    if ($PassThru) { return $process }
+    $process.Dispose()
 }
 
 function Get-AppLoginDefinition {
@@ -129,7 +123,7 @@ function Wait-ProjectProcesses {
     $failures = @()
     foreach ($process in $Processes) {
         $remaining = [int][Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds)
-        if (-not $process.WaitForExit($remaining)) { throw 'Startup workers did not finish before the deadline; manual authentication may be required.' }
+        if (-not $process.WaitForExit($remaining)) { throw [TimeoutException]::new('Startup workers did not finish before the deadline; manual authentication may be required.') }
         $process.Refresh()
         if ($process.ExitCode -ne 0) { $failures += $process.Id }
     }
