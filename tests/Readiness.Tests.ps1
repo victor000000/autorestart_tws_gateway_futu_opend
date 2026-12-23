@@ -89,6 +89,20 @@ Describe 'Gateway readiness controller with fully fake boundaries' {
         Should -Invoke Start-ProjectScript -Times 1 -ParameterFilter { $Name -eq 'gateway-tray.ps1' }
         Should -Invoke New-IbcConfig -Times 0
     }
+    It 'starts the tray at launch so a login after the timeout is still handled' {
+        Mock Get-DirectIbExecutable { 'C:\synthetic\ibgateway1.exe' }
+        Mock Start-Process {}
+        { & $Gateway -TimeoutSeconds 1 -UseDirectExe } | Should -Throw '*not ready*'
+        Should -Invoke Start-ProjectScript -Times 1 -Exactly -ParameterFilter { $Name -eq 'gateway-tray.ps1' }
+        Should -Invoke Ensure-GatewayWindowHidden -Times 0
+    }
+    It 'keeps waiting for login when the tray cannot start' {
+        Mock Get-DirectIbExecutable { 'C:\synthetic\ibgateway1.exe' }
+        Mock Start-Process {}
+        Mock Start-ProjectScript { throw 'synthetic tray failure' }
+        { & $Gateway -TimeoutSeconds 1 -UseDirectExe } | Should -Throw '*not ready*'
+        Should -Invoke Start-Process -Times 1 -Exactly
+    }
     It 'recognizes an existing tray worker with a quoted File argument' {
         Mock Get-IbcGatewayProcesses { [pscustomobject]@{ProcessId=100} }
         Mock Test-GatewayApiReady { $true }

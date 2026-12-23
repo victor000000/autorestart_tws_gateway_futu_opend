@@ -26,7 +26,7 @@ Run from the repository root in 64-bit Windows PowerShell 5.1, for example `.\st
 | `restart-trading-apps.ps1` | Stop maintenance only, then dispatch `autostart-trading-apps.ps1` |
 | `restart-all-apps.ps1` | Stop auxiliary targets and maintenance, then dispatch `autostart-trading-apps.ps1` |
 | `show-gateway-window.ps1` | Restore Futu OpenD and Gateway windows |
-| `gateway-tray.ps1` | Gateway tray helper; also started after Gateway readiness |
+| `gateway-tray.ps1` | Gateway tray helper; also started when Gateway is launched |
 
 Market, maintenance, and extra group commands accept `-Wait` and `-TimeoutSeconds` (default 600, range 1–3600). Without `-Wait`, success means dispatch only. The full-group command accepts these parameters but forces waiting even with `-Wait:$false`. A wait timeout does not terminate workers or applications. Restart commands dispatch that full-group worker asynchronously, so their return does not confirm startup completion.
 
@@ -111,7 +111,7 @@ A local IBC batch or external watchdog may respawn a stopped process. The script
 
 Repository edits do not change existing task state. Inspect Task Scheduler for the current machine state. Running the manual setup command creates or replaces `TradingApps-Autostart` using an interactive current-user logon trigger, a 20-second delay, and limited privileges. The task launches the full group and is disabled unless explicitly passed `-Enable`; registration errors terminate instead of creating an unexpected Startup shortcut.
 
-The tray helper reports expected-process/listener presence, not brokerage health. Exit removes only the helper/icon and restores relevant windows; it does not stop Gateway. New icons may be hidden by Windows under the tray overflow chevron. Promote through Windows Taskbar settings if desired; registry promotion hacks are not used.
+The tray helper reports expected-process/listener presence, not brokerage health. It hides each live Gateway window once, after that process owns a ready API listener, including after a late login or Gateway's own daily restart. Login windows and windows reopened by the user stay visible. Exit removes only the helper/icon and restores relevant windows; it does not stop Gateway. New icons may be hidden by Windows under the tray overflow chevron. Promote through Windows Taskbar settings if desired; registry promotion hacks are not used.
 
 The ignored IBC runtime contains locally customized absolute paths. Back it up privately before updates or moving the repository; a fresh upstream extraction is not necessarily equivalent. Keep private diagnostics out of Git. No runtime folder or historical screenshot was automatically deleted during restructuring.
 

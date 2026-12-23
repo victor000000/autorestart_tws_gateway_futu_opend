@@ -1,4 +1,5 @@
 ﻿# IB Gateway notification icon: green API-ready, orange waiting, gray stopped.
+# Each live gateway window is hidden once, after its login completes.
 # Double-click restores the window. Exiting the tray restores hidden gateway windows.
 . (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'src/common.ps1')
 . (Join-Path $ProjectRoot 'src/window-util.ps1')
@@ -34,7 +35,31 @@ function Get-GatewayWindowHandles {
     }
 }
 
+function Hide-GatewayAfterLogin {
+    # Covers late logins and Gateway's own daily restart, which creates a new
+    # process and window. Runs only while the API is ready, so a login or passkey
+    # window is never hidden. Each process is handled once: a window the user
+    # reopens stays open. Paper instances are left alone.
+    param([Parameter(Mandatory = $true)][hashtable]$Handled, [int]$GraceSeconds = 60)
+    $configPath = Join-Path $ProjectRoot 'secrets/ibc-config.ini'
+    $processIds = @(Get-IbcGatewayProcesses -ConfigPath $configPath | ForEach-Object { [int]$_.ProcessId })
+    $processIds += @(Get-Process -Name 'ibgateway', 'ibgateway1' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Id })
+    foreach ($known in @($Handled.Keys)) {
+        if ($processIds -notcontains $known) { $Handled.Remove($known) }
+    }
+    foreach ($procId in @($processIds | Select-Object -Unique)) {
+        if (-not $Handled.ContainsKey($procId)) { $Handled[$procId] = @{ Since = Get-Date; Done = $false } }
+        $entry = $Handled[$procId]
+        if ($entry.Done) { continue }
+        # The main window can appear shortly after the API listener does.
+        $count = Ensure-GatewayWindowHidden -ProcessId $procId
+        if ($count -gt 0) { Write-AppLog "Tray: hid IB Gateway window after login ($count)." 'apps' }
+        if ($count -gt 0 -or ((Get-Date) - $entry.Since).TotalSeconds -ge $GraceSeconds) { $entry.Done = $true }
+    }
+}
+
 function Show-GatewayWindows {
+    if ($script:autoHidden) { foreach ($entry in $script:autoHidden.Values) { $entry.Done = $true } }
     $count = 0
     foreach ($handle in (Get-GatewayWindowHandles)) {
         [void][WinTools]::ShowWindow($handle, 5)
@@ -125,6 +150,7 @@ function Start-GatewayTray {
     $script:state = ''
     $script:downSince = $null
     $script:currentIcon = $null
+    $script:autoHidden = @{}
     try {
         $mutex = New-Object System.Threading.Mutex($false, 'Local\IbGatewayTrayIcon')
         try { $ownsMutex = $mutex.WaitOne(0) }
@@ -183,6 +209,7 @@ function Start-GatewayTray {
             try {
                 $state = Get-GatewayState
                 Set-TrayState -NewState $state
+                if ($state -eq 'up') { Hide-GatewayAfterLogin -Handled $script:autoHidden }
                 if ($state -eq 'down') {
                     if (-not $script:downSince) { $script:downSince = Get-Date }
                     elseif (((Get-Date) - $script:downSince).TotalSeconds -ge 120) {

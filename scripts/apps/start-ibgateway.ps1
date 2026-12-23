@@ -47,6 +47,10 @@ if (-not $running) {
         Start-Process -FilePath $executable -ArgumentList (ConvertTo-NativeArgument -Value "-J-DjtsConfigDir=$IbGatewayDir") `
             -WorkingDirectory $IbGatewayDir -ErrorAction Stop | Out-Null
     }
+    # The tray worker outlives this wait and hides the window whenever login
+    # completes. A tray failure must not interrupt the gateway login.
+    try { Start-GatewayTray }
+    catch { Write-AppLog "Gateway tray could not start: $($_.Exception.Message)" 'ibgateway' }
 }
 else { Write-AppLog 'IB Gateway is already running; checking its API listener.' 'ibgateway' }
 

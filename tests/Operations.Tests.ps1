@@ -23,7 +23,8 @@ foreach ($name in @('setup-autostart-task', 'enable-win-autologon')) {
 
 # Fail-closed dependency stubs. These do not import common.ps1 or reach the OS.
 function Write-AppLog { param($Message, $LogName) }
-function Get-IbcGatewayProcesses { throw 'Unmocked gateway query.' }
+function Ensure-GatewayWindowHidden { param([int]$ProcessId) throw 'Unmocked window hide.' }
+function Get-IbcGatewayProcesses { param($ConfigPath) throw 'Unmocked gateway query.' }
 function Test-GatewayApiReady { throw 'Unmocked readiness query.' }
 function Get-ProcessWindowList { param($ProcessId); throw 'Unmocked window query.' }
 function Stop-Process {
@@ -243,6 +244,39 @@ Describe 'Gateway tray lifecycle without a UI' {
         $mutex.Disposed | Should -Be $true
         $mutex.Released | Should -Be $false
         Assert-MockCalled Show-GatewayWindows -Scope It -Times 0 -Exactly
+    }
+    It 'hides a new live gateway window once after login and again after a restart' {
+        $ProjectRoot = $TestDrive
+        $script:hidePid = 4
+        Mock Get-IbcGatewayProcesses { @([pscustomobject]@{ ProcessId = $script:hidePid }) }
+        Mock Ensure-GatewayWindowHidden { 1 }
+        $handled = @{}
+        Hide-GatewayAfterLogin -Handled $handled
+        Hide-GatewayAfterLogin -Handled $handled
+        Assert-MockCalled Ensure-GatewayWindowHidden -Scope It -Times 1 -Exactly
+        $script:hidePid = 5
+        Hide-GatewayAfterLogin -Handled $handled
+        Assert-MockCalled Ensure-GatewayWindowHidden -Scope It -Times 2 -Exactly
+        @($handled.Keys) | Should -Be @(5)
+        Assert-MockCalled Get-IbcGatewayProcesses -Scope It -Times 3 -Exactly -ParameterFilter { $ConfigPath -like '*ibc-config.ini' }
+    }
+    It 'retries until the window appears, then stops after the grace period' {
+        $ProjectRoot = $TestDrive
+        Mock Ensure-GatewayWindowHidden { 0 }
+        $handled = @{}
+        Hide-GatewayAfterLogin -Handled $handled
+        Hide-GatewayAfterLogin -Handled $handled
+        $handled[4].Done | Should -Be $false
+        $handled[4].Since = (Get-Date).AddSeconds(-61)
+        Hide-GatewayAfterLogin -Handled $handled
+        $handled[4].Done | Should -Be $true
+        Hide-GatewayAfterLogin -Handled $handled
+        Assert-MockCalled Ensure-GatewayWindowHidden -Scope It -Times 3 -Exactly
+    }
+    It 'hides only while the API is ready' {
+        $source = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/operations/gateway-tray.ps1'))
+        [regex]::Matches($source, 'Hide-GatewayAfterLogin -Handled').Count | Should -Be 1
+        $source | Should -Match 'if \(\$state -eq ''up''\) \{ Hide-GatewayAfterLogin -Handled'
     }
     It 'wires the Exit item and protects the entire tray lifetime with finally' {
         $source = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/operations/gateway-tray.ps1'))
