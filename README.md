@@ -1,6 +1,6 @@
 # Trading application launcher
 
-Version **0.0.5**. See the [changes by version](docs/changes.md).
+Version **0.0.6**. See the [changes by version](docs/changes.md).
 
 Windows PowerShell scripts for launching CN and US trading workspaces, Futu OpenD, and IB Gateway. Run commands in an interactive Windows desktop under the user who owns the credentials.
 
@@ -68,6 +68,7 @@ Passkey, MFA, and Windows Security prompts require manual attention. GUI login w
 | `stop-extra-apps.ps1` | Stop configured auxiliary targets; preserve Excel/OBS |
 | `restart-trading-apps.ps1` | Stop maintenance services, then dispatch the full group |
 | `restart-all-apps.ps1` | Stop auxiliary targets and maintenance, then dispatch the full group |
+| `show-status.ps1` | Show what runs and whether the data services are ready; changes nothing |
 | `show-gateway-window.ps1` | Show Futu OpenD/Gateway windows for manual attention |
 | `update-ibkr-credentials.ps1` | Refresh the local IBKR credential copy from 1Password |
 

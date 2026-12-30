@@ -1,0 +1,176 @@
+﻿# Read-only status checks. Nothing here starts, stops, logs in, or writes a log.
+# Only times and yes/no login states are taken from vendor logs, never the lines
+# themselves: those can hold account details.
+
+function Get-RunningInstance {
+    # Earliest instance of the named processes, or $null when none runs.
+    param([Parameter(Mandatory = $true)][string[]]$Name)
+    $found = @(Get-Process -Name $Name -ErrorAction SilentlyContinue)
+    if ($found.Count -eq 0) { return $null }
+    # Windows can refuse the start time of another user's or an elevated process.
+    $starts = @(foreach ($process in $found) { try { $process.StartTime } catch { $null } }) |
+        Where-Object { $_ } | Sort-Object
+    return [pscustomobject]@{
+        Ids = @($found | ForEach-Object { [int]$_.Id })
+        Since = $starts | Select-Object -First 1
+    }
+}
+
+function Join-RunningInstance {
+    # IBC hosts TWS and Gateway in Java, so those come from Win32_Process instead.
+    param($Direct, [AllowEmptyCollection()][object[]]$Hosted = @())
+    $ids = @($Hosted | ForEach-Object { [int]$_.ProcessId })
+    $starts = @($Hosted | ForEach-Object { $_.CreationDate })
+    if ($Direct) { $ids += $Direct.Ids; $starts += $Direct.Since }
+    if ($ids.Count -eq 0) { return $null }
+    return [pscustomobject]@{ Ids = $ids; Since = $starts | Where-Object { $_ } | Sort-Object | Select-Object -First 1 }
+}
+
+function Get-LogTail {
+    # The running client keeps its log open for writing, so share every access.
+    # The size limit keeps the command quick when a log has grown large.
+    param([Parameter(Mandatory = $true)][string]$Path, [int]$MaxBytes = 4MB)
+    $stream = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]'ReadWrite, Delete'))
+    try {
+        if ($stream.Length -gt $MaxBytes) { $null = $stream.Seek(-$MaxBytes, [IO.SeekOrigin]::End) }
+        $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8)
+        return $reader.ReadToEnd()
+    }
+    finally { $stream.Dispose() }
+}
+
+function Get-LastLogMatch {
+    # Last match at or after Since, looking at the newest files first.
+    param(
+        [AllowEmptyCollection()][string[]]$Path = @(),
+        [Parameter(Mandatory = $true)][string]$Pattern,
+        [Parameter(Mandatory = $true)][datetime]$Since
+    )
+    foreach ($file in $Path) {
+        $match = [regex]::Match((Get-LogTail -Path $file), $Pattern, [Text.RegularExpressions.RegexOptions]'Multiline, RightToLeft')
+        if (-not $match.Success) { continue }
+        $time = [datetime]::MinValue
+        $parsed = [datetime]::TryParseExact($match.Groups['time'].Value, 'yyyy-MM-dd HH:mm:ss',
+            [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$time)
+        # Log times have whole seconds; the process start time does not.
+        if ($parsed -and $time -ge $Since.AddSeconds(-1)) {
+            return [pscustomobject]@{ Time = $time; Match = $match }
+        }
+    }
+    return $null
+}
+
+function Get-GatewayLogin {
+    param([Parameter(Mandatory = $true)][datetime]$Since, [string]$Directory = $IbGatewayDir)
+    # Gateway renames launcher.log to launcher.<date>.log on a new day.
+    $files = @(Join-Path $Directory 'launcher.log' | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    $files += @(Get-ChildItem -LiteralPath $Directory -Filter 'launcher.2*.log' -File -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 2 | ForEach-Object { $_.FullName })
+    $pattern = '^(?<time>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.\d+ .*onAuthenticationCompleted .*authenticated=(?<ok>true|false)'
+    $last = Get-LastLogMatch -Path $files -Pattern $pattern -Since $Since
+    if (-not $last) { return [pscustomobject]@{ State = 'unknown'; Text = 'no login found in its log since the start' } }
+    $when = $last.Time.ToString('yyyy-MM-dd HH:mm:ss')
+    if ($last.Match.Groups['ok'].Value -eq 'true') { return [pscustomobject]@{ State = 'in'; Text = "last login completed $when" } }
+    return [pscustomobject]@{ State = 'out'; Text = "last login failed $when" }
+}
+
+function Get-OpenDLogin {
+    param(
+        [Parameter(Mandatory = $true)][datetime]$Since,
+        [string]$Directory = (Join-Path $env:APPDATA 'com.futunn.FutuOpenD\Log')
+    )
+    # One file per start, named by start time. Other files there carry the user ID in their name.
+    $files = @(Get-ChildItem -LiteralPath $Directory -Filter 'FTGatewayGui_*.log' -File -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 5 | ForEach-Object { $_.FullName })
+    $pattern = '^\[(?<time>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] .*qotlogined: (?<quote>true|false) trdlogined: (?<trade>true|false)'
+    $last = Get-LastLogMatch -Path $files -Pattern $pattern -Since $Since
+    if (-not $last) { return [pscustomobject]@{ State = 'unknown'; Text = 'no login found in its log since the start' } }
+    $when = $last.Time.ToString('yyyy-MM-dd HH:mm:ss')
+    $trade = if ($last.Match.Groups['trade'].Value -eq 'true') { 'on' } else { 'off' }
+    # Market data is the service here; the trading connection is only reported.
+    if ($last.Match.Groups['quote'].Value -eq 'true') {
+        return [pscustomobject]@{ State = 'in'; Text = "logged in for market data, trading connection $trade (last change $when)" }
+    }
+    return [pscustomobject]@{ State = 'out'; Text = "not logged in for market data (last change $when)" }
+}
+
+function Get-DataServiceStatus {
+    # ok: runs, answers on its port, and its log shows a login.
+    # missing: it cannot serve data now. unknown: the evidence is incomplete.
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][int]$Port,
+        [Parameter(Mandatory = $true)][scriptblock]$FindInstance,
+        [Parameter(Mandatory = $true)][scriptblock]$FindLogin
+    )
+    $state = 'unknown'
+    $parts = @()
+    try {
+        $instance = & $FindInstance
+        $ids = @(if ($instance) { $instance.Ids })
+        $owned = Test-ProcessPortOwner -Port $Port -ProcessIds $ids
+        $answers = $owned -or (Test-PortListening -Port $Port)
+        if (-not $instance) { $parts += 'not running' }
+        elseif ($instance.Since) { $parts += 'runs since ' + $instance.Since.ToString('yyyy-MM-dd HH:mm:ss') }
+        else { $parts += 'runs, start time not known' }
+
+        if ($owned) { $parts += "port $Port accepts connections" }
+        elseif ($answers) { $parts += "port $Port answers, but not from this program as far as can be seen" }
+        elseif ($instance) { $parts += "port $Port does not accept connections" }
+
+        $login = $null
+        if ($instance) {
+            $login = if ($instance.Since) { & $FindLogin $instance.Since }
+            else { [pscustomobject]@{ State = 'unknown'; Text = 'last login not known' } }
+            $parts += $login.Text
+        }
+        if (-not $answers) { $state = 'missing' }
+        elseif ($owned -and $login.State -eq 'out') { $state = 'missing' }
+        elseif ($owned -and $login.State -eq 'in') { $state = 'ok' }
+    }
+    catch {
+        # The message can name private paths; the state is what callers need.
+        $state = 'unknown'
+        $parts += 'could not be checked completely'
+    }
+    return [pscustomobject]@{ Name = $Name; State = $state; Text = $parts -join '; ' }
+}
+
+function Get-WorkspaceProgramStatus {
+    # Programs of the CN and US groups, so a change in config/groups.psd1 shows here too.
+    $groups = Import-PowerShellDataFile -LiteralPath (Join-Path $ProjectRoot 'config/groups.psd1')
+    $apps = Import-PowerShellDataFile -LiteralPath (Join-Path $ProjectRoot 'config/apps.psd1')
+    # These starters do not use the application table.
+    $special = @{ excel = 'EXCEL'; tradingview = 'TradingView'; tws = 'tws', 'tws1' }
+    $labels = @{ excel = 'Excel'; obs = 'OBS'; shinny = 'Q73N'; yongchun = 'AlgoMaster'; futubull = 'Futubull'
+        schwab = 'thinkorswim'; tws = 'TWS'; tradingview = 'TradingView' }
+    $keys = @($groups.cn) + @($groups.us) | ForEach-Object { if ($_ -match '^start-(.+)\.ps1$') { $Matches[1] } } | Select-Object -Unique
+    foreach ($key in $keys) {
+        $members = @(foreach ($group in 'cn', 'us') { if ($groups[$group] -contains "start-$key.ps1") { $group.ToUpperInvariant() } })
+        $label = if ($labels.ContainsKey($key)) { $labels[$key] } else { $key }
+        $state = 'unknown'
+        $text = 'could not be checked'
+        try {
+            $names = if ($apps.ContainsKey($key)) { $apps[$key].ProcessName } else { $special[$key] }
+            if ($names) {
+                $instance = Get-RunningInstance -Name $names
+                if ($key -eq 'tws') { $instance = Join-RunningInstance -Direct $instance -Hosted @(Get-IbcProcesses -Application Tws) }
+                if (-not $instance) { $state = 'off'; $text = 'not running' }
+                else {
+                    $state = 'runs'
+                    $text = if ($instance.Since) { 'runs since ' + $instance.Since.ToString('yyyy-MM-dd HH:mm:ss') } else { 'runs, start time not known' }
+                }
+            }
+        }
+        catch { $state = 'unknown' }
+        [pscustomobject]@{ Name = "$label ($($members -join ', '))"; State = $state; Text = $text }
+    }
+}
+
+function Get-StatusExitCode {
+    # A closed CN or US program is normal and does not count; a failed check does.
+    param([Parameter(Mandatory = $true)][object[]]$Services, [AllowEmptyCollection()][object[]]$Programs = @())
+    if (@($Services | Where-Object { $_.State -eq 'missing' }).Count) { return 1 }
+    if (@(@($Services) + @($Programs) | Where-Object { $_.State -eq 'unknown' }).Count) { return 2 }
+    return 0
+}

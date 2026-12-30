@@ -15,6 +15,7 @@
     'setup-autostart-task.ps1' = 'scripts/setup/setup-autostart-task.ps1'
     'show-credentials.ps1' = 'scripts/tools/show-credentials.ps1'
     'show-gateway-window.ps1' = 'scripts/operations/show-gateway-window.ps1'
+    'show-status.ps1' = 'scripts/operations/show-status.ps1'
     'start-cn-market.ps1' = 'scripts/groups/start-cn-market.ps1'
     'start-data-maintenance.ps1' = 'scripts/groups/start-data-maintenance.ps1'
     'start-doublecmd.ps1' = 'scripts/apps/start-doublecmd.ps1'

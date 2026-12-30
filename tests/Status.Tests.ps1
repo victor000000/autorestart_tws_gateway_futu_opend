@@ -1,0 +1,164 @@
+﻿# Fake processes, ports and logs only; the real clients are never queried.
+BeforeAll {
+    $script:RepositoryRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $RepositoryRoot 'src/common.ps1')
+    . (Join-Path $RepositoryRoot 'src/status.ps1')
+    $script:Start = [datetime]'2026-01-02 07:00:06'
+    function New-StatusFolder {
+        $path = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = New-Item -ItemType Directory -Path $path
+        return $path
+    }
+    function Set-LogLines { param([string]$Folder, [string]$Name, [string[]]$Lines) [IO.File]::WriteAllLines((Join-Path $Folder $Name), $Lines) }
+}
+
+Describe 'Last Gateway login' {
+    BeforeEach { $script:Folder = New-StatusFolder }
+    It 'reports the newest login after the start, without any text from the line' {
+        Set-LogLines $Folder 'launcher.log' @(
+            '2026-01-02 07:00:13.282 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true user=demo1234567'
+            '2026-01-02 09:30:00.100 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true user=demo1234567'
+            '2026-01-02 09:30:01.000 INFO  [T] - something else')
+        $result = Get-GatewayLogin -Since $Start -Directory $Folder
+        $result.State | Should -Be 'in'
+        $result.Text | Should -BeExactly 'last login completed 2026-01-02 09:30:00'
+    }
+    It 'reports a failed login that came last' {
+        Set-LogLines $Folder 'launcher.log' @(
+            '2026-01-02 07:00:13.282 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true'
+            '2026-01-02 08:00:00.000 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=false')
+        (Get-GatewayLogin -Since $Start -Directory $Folder).State | Should -Be 'out'
+    }
+    It 'does not take a login of an earlier process' {
+        Set-LogLines $Folder 'launcher.log' @('2026-01-01 07:00:13.282 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true')
+        (Get-GatewayLogin -Since $Start -Directory $Folder).State | Should -Be 'unknown'
+    }
+    It 'finds the login in the renamed file of the day before' {
+        Set-LogLines $Folder 'launcher.log' @('2026-01-03 00:10:00.000 INFO  [T] - new day')
+        Set-LogLines $Folder 'launcher.20260102.log' @('2026-01-02 07:00:13.282 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true')
+        (Get-GatewayLogin -Since $Start -Directory $Folder).State | Should -Be 'in'
+    }
+    It 'is not known without a log' { (Get-GatewayLogin -Since $Start -Directory $Folder).State | Should -Be 'unknown' }
+}
+
+Describe 'Last OpenD login' {
+    BeforeEach { $script:Folder = New-StatusFolder }
+    It 'reports market data <Quote> and trading <Trade> as <State>' -ForEach @(
+        @{ Quote = 'true'; Trade = 'true'; State = 'in'; Text = 'logged in for market data, trading connection on (last change 2026-01-02 08:00:00)' }
+        @{ Quote = 'true'; Trade = 'false'; State = 'in'; Text = 'logged in for market data, trading connection off (last change 2026-01-02 08:00:00)' }
+        @{ Quote = 'false'; Trade = 'true'; State = 'out'; Text = 'not logged in for market data (last change 2026-01-02 08:00:00)' }
+    ) {
+        Set-LogLines $Folder 'FTGatewayGui_2026-01-02_07-00-06.log' @(
+            '[2026-01-02 07:00:12] [DEBUG] Updated conn status in store. qotlogined: true trdlogined: true'
+            "[2026-01-02 08:00:00] [DEBUG] Updated conn status in store. qotlogined: $Quote trdlogined: $Trade")
+        $result = Get-OpenDLogin -Since $Start -Directory $Folder
+        $result.State | Should -Be $State
+        $result.Text | Should -BeExactly $Text
+    }
+    It 'looks past a newer file without a login, and ignores files named by user ID' {
+        Set-LogLines $Folder 'FTGatewayGui_2026-01-02_07-00-06.log' @('[2026-01-02 07:00:12] [DEBUG] Updated conn status in store. qotlogined: true trdlogined: true')
+        Set-LogLines $Folder 'FTGatewayGui_2026-01-02_09-00-00.log' @('[2026-01-02 09:00:00] [DEBUG] second start closed itself')
+        Set-LogLines $Folder 'GTWLog_1234567_2026_01_02.log' @('[2026-01-02 10:00:00] [DEBUG] Updated conn status in store. qotlogined: false trdlogined: false')
+        (Get-OpenDLogin -Since $Start -Directory $Folder).State | Should -Be 'in'
+    }
+    It 'reads a log that the client still has open for writing' {
+        $path = Join-Path $Folder 'FTGatewayGui_2026-01-02_07-00-06.log'
+        $writer = New-Object IO.StreamWriter((New-Object IO.FileStream($path, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)))
+        try {
+            $writer.WriteLine('[2026-01-02 07:00:12] [DEBUG] Updated conn status in store. qotlogined: true trdlogined: true')
+            $writer.Flush()
+            (Get-OpenDLogin -Since $Start -Directory $Folder).State | Should -Be 'in'
+        }
+        finally { $writer.Dispose() }
+    }
+    It 'reads only the end of a large log' {
+        $path = Join-Path $Folder 'large.log'
+        [IO.File]::WriteAllText($path, ('x' * 5000) + 'END')
+        Get-LogTail -Path $path -MaxBytes 10 | Should -BeExactly 'xxxxxxxEND'
+    }
+}
+
+Describe 'Data service state' {
+    BeforeEach {
+        $script:FakeInstance = [pscustomobject]@{ Ids = @(11); Since = $Start }
+        $script:FakeLogin = [pscustomobject]@{ State = 'in'; Text = 'login text' }
+        Mock Test-ProcessPortOwner { $true }
+        Mock Test-PortListening { $false }
+        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindLogin { $FakeLogin } }
+    }
+    It 'is ok when it runs, owns its port and is logged in' {
+        $result = & $Check
+        $result.State | Should -Be 'ok'
+        $result.Text | Should -BeExactly 'runs since 2026-01-02 07:00:06; port 4001 accepts connections; login text'
+    }
+    It 'is missing when it does not run' {
+        $FakeInstance = $null
+        Mock Test-ProcessPortOwner { $false }
+        $result = & $Check
+        $result.State | Should -Be 'missing'
+        $result.Text | Should -BeExactly 'not running'
+    }
+    It 'is missing when it runs but its port is closed' {
+        Mock Test-ProcessPortOwner { $false }
+        (& $Check).State | Should -Be 'missing'
+    }
+    It 'is missing when it is logged out' {
+        $FakeLogin = [pscustomobject]@{ State = 'out'; Text = 'out' }
+        (& $Check).State | Should -Be 'missing'
+    }
+    It 'is not known without a login record' {
+        $FakeLogin = [pscustomobject]@{ State = 'unknown'; Text = 'none' }
+        (& $Check).State | Should -Be 'unknown'
+    }
+    It 'is not known when another program answers on the port' {
+        Mock Test-ProcessPortOwner { $false }
+        Mock Test-PortListening { $true }
+        (& $Check).State | Should -Be 'unknown'
+    }
+    It 'is not known when a check fails, and does not repeat the error text' {
+        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { throw 'private detail' } -FindLogin { $FakeLogin }
+        $result.State | Should -Be 'unknown'
+        $result.Text | Should -Not -Match 'private'
+    }
+}
+
+Describe 'CN and US programs' {
+    It 'lists every program of both groups once and finds TWS under IBC' {
+        Mock Get-Process { if ($Name -contains 'obs64') { [pscustomobject]@{ Id = 5; StartTime = $Start } } }
+        Mock Get-IbcProcesses { [pscustomobject]@{ ProcessId = 6; CreationDate = $Start } }
+        $result = @(Get-WorkspaceProgramStatus)
+        $result.Name | Should -Be @('Excel (CN, US)', 'OBS (CN, US)', 'Q73N (CN)', 'AlgoMaster (CN)', 'wh6 (CN)', 'Futubull (CN, US)', 'TWS (US)', 'thinkorswim (US)', 'TradingView (US)')
+        @($result | Where-Object State -eq 'runs').Name | Should -Be @('OBS (CN, US)', 'TWS (US)')
+        @($result | Where-Object State -eq 'off') | Should -HaveCount 7
+    }
+    It 'marks a program as not known when its check fails' {
+        Mock Get-Process { }
+        Mock Get-IbcProcesses { throw 'synthetic' }
+        @(Get-WorkspaceProgramStatus | Where-Object State -eq 'unknown').Name | Should -Be 'TWS (US)'
+    }
+}
+
+Describe 'Exit code' {
+    It 'returns <Code> for services <First>, <Second> and program <Program>' -ForEach @(
+        @{ First = 'ok'; Second = 'ok'; Program = 'off'; Code = 0 }
+        @{ First = 'ok'; Second = 'missing'; Program = 'runs'; Code = 1 }
+        @{ First = 'unknown'; Second = 'missing'; Program = 'runs'; Code = 1 }
+        @{ First = 'ok'; Second = 'unknown'; Program = 'runs'; Code = 2 }
+        @{ First = 'ok'; Second = 'ok'; Program = 'unknown'; Code = 2 }
+    ) {
+        Get-StatusExitCode -Services @([pscustomobject]@{ State = $First }, [pscustomobject]@{ State = $Second }) `
+            -Programs @([pscustomobject]@{ State = $Program }) | Should -Be $Code
+    }
+}
+
+Describe 'The command only looks' {
+    It 'calls nothing that starts, stops, logs in, shows a window or writes' {
+        foreach ($file in 'src/status.ps1', 'scripts/operations/show-status.ps1') {
+            $tokens = $null; $errors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepositoryRoot $file), [ref]$tokens, [ref]$errors)
+            $calls = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+            $calls | Should -Not -BeNullOrEmpty
+            $calls | Where-Object { $_ -match '^(Start|Stop|Invoke|Set|Add|Remove|Out|Write|Send|Show|Hide|Restart)-' } | Should -BeNullOrEmpty
+        }
+    }
+}

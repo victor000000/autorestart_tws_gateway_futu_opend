@@ -269,6 +269,11 @@ Describe 'Compatibility entry points in an inert sandbox' {
         finally { $ErrorActionPreference = $previousPreference }
         $exitCode | Should -Be 1
     }
+    It 'passes on the exit code an implementation chose' {
+        Set-Content -LiteralPath (Join-Path $Target 'start-ibkr-desktop.ps1') -Value 'param([string]$InstallDir, [int]$TimeoutSeconds); exit 2' -Encoding UTF8
+        $null = & $HostPath -NoProfile -WindowStyle Hidden -File (Join-Path $Sandbox 'start-ibkr-desktop.ps1')
+        $LASTEXITCODE | Should -Be 2
+    }
 }
 
 Describe 'Sequential login coordinators' {

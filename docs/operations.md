@@ -25,6 +25,7 @@ Run from the repository root in 64-bit Windows PowerShell 5.1, for example `.\st
 | `stop-extra-apps.ps1` | Auxiliary targets listed under [stop and restart](#stop-and-restart) |
 | `restart-trading-apps.ps1` | Stop maintenance only, then dispatch `autostart-trading-apps.ps1` |
 | `restart-all-apps.ps1` | Stop auxiliary targets and maintenance, then dispatch `autostart-trading-apps.ps1` |
+| `show-status.ps1` | Read-only [status](#status) of the data services and the CN and US programs |
 | `show-gateway-window.ps1` | Restore Futu OpenD and Gateway windows |
 | `gateway-tray.ps1` | Gateway tray helper; also started when Gateway is launched |
 
@@ -70,6 +71,23 @@ Get-Content .\logs\ibgateway.log -Tail 60
 ```
 
 Process presence is sufficient for ordinary starters. API starters additionally require listener ownership and a successful local TCP connection. Neither confirms upstream brokerage health, correct account, market-data permissions, or every login worker's authentication state. Check those in the vendor application. Logs and screenshots can contain account context; review/redact before sharing.
+
+## Status
+
+`show-status.ps1` prints one line for each data service and each CN and US program. It starts, stops and logs in nothing, opens no window and writes no log entry.
+
+```powershell
+.\show-status.ps1
+$LASTEXITCODE
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | IB Gateway and Futu OpenD both run, accept connections on their own port, and their logs show a login |
+| 1 | At least one of the two is missing: it does not run, its port is closed, or its log says it is logged out |
+| 2 | Not known: a check failed, no login was found since the start, or another program answers on the port |
+
+A CN or US program that is closed is normal and does not change the code. The login time comes from the vendor's own log since the current start: `launcher.log` for Gateway and `FTGatewayGui_*.log` for OpenD. Only times and login states are printed, never a line from those logs. For Gateway this is the last completed login; a connection that was lost later does not show. For OpenD, a lost market data login counts as missing, while a lost trading connection is only reported. OBS shows as running, not as recording.
 
 ## Troubleshooting
 

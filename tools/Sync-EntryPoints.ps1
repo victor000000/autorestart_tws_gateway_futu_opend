@@ -22,7 +22,7 @@ foreach ($name in ($manifest.Keys | Sort-Object)) {
 $declaration`$ErrorActionPreference = 'Stop'
 try {
     & (Join-Path `$PSScriptRoot '$relative') @PSBoundParameters @args
-    if (-not `$?) { exit 1 }
+    if (-not `$?) { if (`$LASTEXITCODE) { exit `$LASTEXITCODE }; exit 1 }
 }
 catch {
     Write-Error `$_ -ErrorAction Continue

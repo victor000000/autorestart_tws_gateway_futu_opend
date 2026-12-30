@@ -64,6 +64,7 @@ No `-TestOnly` vendor-login command is used as a substitute for isolated unit te
 - `Compatibility.Tests.ps1`: group membership, CN and US coordinator deadlines, console-free worker exit codes, argument quoting, worker exit aggregation, sandbox wrapper contracts.
 - `Readiness.Tests.ps1`: fully faked Gateway controller and explicit temporary launcher-log fixtures.
 - `Operations.Tests.ps1`: exact stop targets, captured-instance protection, restart gating, tray cleanup, fake scheduler/registry administration.
+- `Status.Tests.ps1`: login times from synthetic vendor logs, service states, exit codes and the read-only rule of the status command.
 - `Obs.Tests.ps1`: recording markers, failures/recovery, output paths, file sharing and launch/reuse.
 - `PaperGateway.Tests.ps1`: isolated credentials/config/port ownership, mutex and prepare-only behavior.
 - `SessionPreservation.Tests.ps1`: mocked starter bodies reject conflicts before credentials/launch and reuse existing targets.

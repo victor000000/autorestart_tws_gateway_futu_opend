@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 try {
     & (Join-Path $PSScriptRoot 'scripts/operations/gateway-tray.ps1') @PSBoundParameters @args
-    if (-not $?) { exit 1 }
+    if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }
 }
 catch {
     Write-Error $_ -ErrorAction Continue

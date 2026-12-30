@@ -2,6 +2,11 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.6
+
+- New command `show-status.ps1`: shows whether IB Gateway and Futu OpenD run, answer on their port and are logged in, and which CN and US programs run. It only looks. See [status](operations.md#status).
+- The root commands now return the exit code their implementation chose. Before, every failure came back as 1.
+
 ## 0.0.5
 
 Brings three separate lines of work together.
