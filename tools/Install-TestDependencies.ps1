@@ -13,6 +13,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'src/powershell-host.ps1')
 if (-not $ModulesPath) {
     $ModulesPath = Join-Path (Split-Path -Parent $PSScriptRoot) '.tools/Modules'
 }

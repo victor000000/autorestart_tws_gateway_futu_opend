@@ -3,9 +3,9 @@ param()
 $ErrorActionPreference = 'Stop'
 try {
     & (Join-Path $PSScriptRoot 'scripts/operations/show-status.ps1') @PSBoundParameters @args
-    if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }
+    if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 2 }
 }
 catch {
     Write-Error $_ -ErrorAction Continue
-    exit 1
+    exit 2
 }

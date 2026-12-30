@@ -1,4 +1,5 @@
 ﻿# Import-safe shared helpers. Runtime directories are created only when used.
+. (Join-Path $PSScriptRoot 'powershell-host.ps1')
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $LogDir = Join-Path $ProjectRoot 'logs'
 $FutuExe = Join-Path $env:APPDATA 'Futu_OpenD\Futu_OpenD.exe'

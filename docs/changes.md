@@ -2,6 +2,11 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.7
+
+- Repair: every command that reads the project's configuration failed in Windows PowerShell 5.1 when the calling shell came from PowerShell 7, for example Git Bash or an editor terminal. 5.1 then looked in the PowerShell 7 module folder first. Each command now puts its own module folder first.
+- Repair: `show-status.ps1` returned 1, a data service is missing, when it broke off itself. It now returns 2, not known.
+
 ## 0.0.6
 
 - New command `show-status.ps1`: shows whether IB Gateway and Futu OpenD run, answer on their port and are logged in, and which CN and US programs run. It only looks. See [status](operations.md#status).

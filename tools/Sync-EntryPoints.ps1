@@ -3,6 +3,9 @@
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $root 'src/powershell-host.ps1')
+# Exit code for a command that broke off. It is 1 unless 1 already has a meaning.
+$failureCodes = @{ 'show-status.ps1' = 2 }
 $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $root 'config/entrypoints.psd1')
 $encoding = New-Object Text.UTF8Encoding($true)
 foreach ($name in ($manifest.Keys | Sort-Object)) {
@@ -17,16 +20,17 @@ foreach ($name in ($manifest.Keys | Sort-Object)) {
         if ($errors.Count) { throw "Cannot generate a wrapper for invalid source: $relative" }
         $declaration = ''
         if ($ast.ParamBlock) { $declaration = $ast.ParamBlock.Extent.Text + "`n" }
+        $failureCode = if ($failureCodes.ContainsKey($name)) { $failureCodes[$name] } else { 1 }
         $content = @"
 # Compatibility entry point. Edit the implementation, then run tools/Sync-EntryPoints.ps1.
 $declaration`$ErrorActionPreference = 'Stop'
 try {
     & (Join-Path `$PSScriptRoot '$relative') @PSBoundParameters @args
-    if (-not `$?) { if (`$LASTEXITCODE) { exit `$LASTEXITCODE }; exit 1 }
+    if (-not `$?) { if (`$LASTEXITCODE) { exit `$LASTEXITCODE }; exit $failureCode }
 }
 catch {
     Write-Error `$_ -ErrorAction Continue
-    exit 1
+    exit $failureCode
 }
 "@ + "`n"
     }

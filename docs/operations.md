@@ -85,7 +85,7 @@ $LASTEXITCODE
 | --- | --- |
 | 0 | IB Gateway and Futu OpenD both run, accept connections on their own port, and their logs show a login |
 | 1 | At least one of the two is missing: it does not run, its port is closed, or its log says it is logged out |
-| 2 | Not known: a check failed, no login was found since the start, or another program answers on the port |
+| 2 | Not known: the command or one check failed, no login was found since the start, or another program answers on the port |
 
 A CN or US program that is closed is normal and does not change the code. The login time comes from the vendor's own log since the current start: `launcher.log` for Gateway and `FTGatewayGui_*.log` for OpenD. Only times and login states are printed, never a line from those logs. For Gateway this is the last completed login; a connection that was lost later does not show. For OpenD, a lost market data login counts as missing, while a lost trading connection is only reported. OBS shows as running, not as recording.
 

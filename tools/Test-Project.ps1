@@ -21,6 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $projectRoot 'src/powershell-host.ps1')
 if (-not $ModulesPath) { $ModulesPath = Join-Path $projectRoot '.tools/Modules' }
 $ModulesPath = [System.IO.Path]::GetFullPath($ModulesPath)
 $dependencies = @()
