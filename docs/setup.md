@@ -87,7 +87,13 @@ Without a task, Futu OpenD has to be started by hand after each Windows restart.
 .\setup-autostart-task.ps1 -Task FutuOpenD -Enable
 ```
 
-`show-status.ps1` then lists the task and whether it is on. To remove it, delete `FutuOpenD-Logon` in Task Scheduler.
+`show-status.ps1` then lists the task and whether it is on. To take it back:
+
+```powershell
+.\setup-autostart-task.ps1 -Task FutuOpenD -Remove
+```
+
+This removes only a task with the name and command that this project registers from this folder. It says so when there is none, leaves a changed task alone, and touches no running program.
 
 Windows auto-logon is separate from these tasks. Its helper writes a password to Winlogon registry data; it is not required for manual use and is not part of this checklist.
 

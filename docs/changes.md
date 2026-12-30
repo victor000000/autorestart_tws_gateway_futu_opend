@@ -2,6 +2,11 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.11
+
+- `setup-autostart-task.ps1 -Task FutuOpenD -Remove` takes the sign-in task back. It removes only a task with the name and command that this project registers.
+- Removed an older Gateway login check that no command used.
+
 ## 0.0.10
 
 - `setup-autostart-task.ps1 -Task FutuOpenD` can register a sign-in task that starts only Futu OpenD. Like the existing task it is disabled unless `-Enable` is given. Updating the source registers nothing.

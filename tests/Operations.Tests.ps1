@@ -33,6 +33,12 @@ function Stop-Process {
     throw 'Unmocked process stop.'
 }
 # Untyped fake scheduler boundary avoids validating fake objects as real CIM tasks.
+function Unregister-ScheduledTask {
+    [CmdletBinding()]
+    param($TaskName, $TaskPath, $Confirm)
+    throw 'Unmocked task removal.'
+}
+function Get-ScheduledTask { [CmdletBinding()] param($TaskPath) throw 'Unmocked task query.' }
 function Register-ScheduledTask {
     [CmdletBinding()]
     param($TaskName, $Action, $Trigger, $Settings, $Principal, $Description, [switch]$Force)
@@ -389,6 +395,42 @@ Describe 'Manual scheduled-task setup is opt-in and truthful' {
         Mock Register-ScheduledTask { Write-Error 'Mock scheduler denied access.' }
         { Register-TradingAutostartTask 2>$null } | Should -Throw
         Assert-MockCalled Write-AppLog -Scope It -Times 0 -Exactly
+    }
+}
+
+Describe 'Removing a registered sign-in task' {
+    BeforeEach {
+        $ProjectRoot = $repoRoot
+        $script:taskPlan = Get-AutostartTaskPlan -Task FutuOpenD
+        $script:rootTasks = @()
+        Mock Write-AppLog {}
+        Mock Write-Host {}
+        Mock Get-ScheduledTask { $script:rootTasks }
+        Mock Unregister-ScheduledTask {}
+        function New-RootTask {
+            param([string]$Name = $script:taskPlan.Name, [string]$Execute = $script:taskPlan.Execute, [string]$Arguments = $script:taskPlan.Arguments)
+            [pscustomobject]@{ TaskName = $Name; Actions = @([pscustomobject]@{ Execute = $Execute; Arguments = $Arguments }) }
+        }
+    }
+    It 'removes exactly the task it would register' {
+        $script:rootTasks = @((New-RootTask -Name 'IBGateway-Logon'), (New-RootTask))
+        Unregister-TradingAutostartTask -Task FutuOpenD
+        Assert-MockCalled Unregister-ScheduledTask -Scope It -Times 1 -Exactly
+        Assert-MockCalled Unregister-ScheduledTask -Scope It -Times 1 -Exactly -ParameterFilter { $TaskName -eq 'FutuOpenD-Logon' -and $TaskPath -eq '\' }
+    }
+    It 'says so when there is no such task' {
+        $script:rootTasks = @(New-RootTask -Name 'IBGateway-Logon')
+        Unregister-TradingAutostartTask -Task FutuOpenD
+        Assert-MockCalled Unregister-ScheduledTask -Scope It -Times 0 -Exactly
+        Assert-MockCalled Write-Host -Scope It -Times 1 -Exactly -ParameterFilter { $Object -match 'nothing to remove' }
+    }
+    It 'leaves a task of the same name with another <What>' -ForEach @(
+        @{ What = 'command'; Values = @{ Arguments = '--headless "powershell.exe" -File "C:\synthetic\start-futu-opend.ps1"' } }
+        @{ What = 'program'; Values = @{ Execute = 'C:\synthetic\other.exe' } }
+    ) {
+        $script:rootTasks = @(New-RootTask @Values)
+        { Unregister-TradingAutostartTask -Task FutuOpenD } | Should -Throw '*left as it is*'
+        Assert-MockCalled Unregister-ScheduledTask -Scope It -Times 0 -Exactly
     }
 }
 

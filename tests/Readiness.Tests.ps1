@@ -128,23 +128,3 @@ Describe 'Gateway readiness controller with fully fake boundaries' {
         Should -Invoke Start-Process -Times 1 -ParameterFilter { $FilePath -eq 'C:\synthetic\ibgateway1.exe' }
     }
 }
-
-Describe 'Synthetic launcher log parsing' {
-    BeforeEach {
-        $script:LogFixtureDir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
-        if (-not $LogFixtureDir.StartsWith($TestDrive, [StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture escaped TestDrive' }
-        $null = New-Item -ItemType Directory -Path $LogFixtureDir -ErrorAction Stop
-    }
-    It 'finds authentication even after more than 500 later lines' {
-        $lines = @('2026-01-01 12:00:00.100 INFO [thread] - Authentication completed') + @(1..600 | ForEach-Object { 'unrelated line' })
-        Set-Content -LiteralPath (Join-Path $LogFixtureDir 'launcher.log') -Value $lines
-        Test-IbGatewayLoggedIn -LogPath (Join-Path $LogFixtureDir 'launcher.log') -Since ([datetime]'2026-01-01 12:00:00') | Should -BeTrue
-    }
-    It 'ignores stale and malformed authentication timestamps' {
-        Set-Content -LiteralPath (Join-Path $LogFixtureDir 'launcher.log') -Value @(
-            '2020-01-01 12:00:00.100 INFO [thread] - Authentication completed'
-            '2026-99-99 12:00:00.100 INFO [thread] - Authentication completed'
-        )
-        Test-IbGatewayLoggedIn -LogPath (Join-Path $LogFixtureDir 'launcher.log') -Since ([datetime]'2026-01-01 12:00:00') | Should -BeFalse
-    }
-}

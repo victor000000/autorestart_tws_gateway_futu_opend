@@ -209,7 +209,7 @@ The complete command-to-source mapping is [entrypoints.psd1](../config/entrypoin
 | --- | --- |
 | `login-futubull.ps1`, `login-thinkorswim.ps1`, `login-zsqh-clients.ps1` | Explicit authentication workers; can submit credentials; use only in the intended idle desktop. TestOnly observations are not offline unit tests. |
 | `update-ibkr-credentials.ps1` | Copies the configured live IBKR item into CurrentUser DPAPI storage; may require 1Password authorization. |
-| `setup-autostart-task.ps1` | Explicit task registration/replacement; disabled unless `-Enable`. `-Task FutuOpenD` registers `FutuOpenD-Logon`, which starts only OpenD; see [setup](setup.md#optional-futu-opend-at-sign-in). |
+| `setup-autostart-task.ps1` | Explicit task registration/replacement; disabled unless `-Enable`. `-Task FutuOpenD` registers `FutuOpenD-Logon`, which starts only OpenD; `-Remove` takes a named task back; see [setup](setup.md#optional-futu-opend-at-sign-in). |
 | `enable-win-autologon.ps1` | Elevated manual registry administration; `-Disable` disables/removes relevant stored state. Never part of launch or CI. |
 | `capture-window.ps1` | Requires `-Hwnd` and `-Out`; writes a potentially sensitive image. |
 | `uia-list.ps1`, `uia-helper.ps1` | Desktop UI inspection; helper `-Invoke` can act on a matching element and requires a positive `-ProcessId`. Not a validation command. |

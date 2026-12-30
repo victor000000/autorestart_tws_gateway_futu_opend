@@ -62,7 +62,7 @@ No `-TestOnly` vendor-login command is used as a substitute for isolated unit te
 - `Structure.Tests.ps1`: manifest completeness, mapping containment, entry-point layout.
 - `Core.Tests.ps1`: credential field selection, serialization, failure propagation, private-file publication, numeric discovery, process ownership, logging destination.
 - `Compatibility.Tests.ps1`: group membership, CN and US coordinator deadlines, console-free worker exit codes, argument quoting, worker exit aggregation, sandbox wrapper contracts.
-- `Readiness.Tests.ps1`: fully faked Gateway controller and explicit temporary launcher-log fixtures.
+- `Readiness.Tests.ps1`: fully faked Gateway controller.
 - `Operations.Tests.ps1`: exact stop targets, captured-instance protection, restart gating, tray cleanup, fake scheduler/registry administration.
 - `PowerShellHost.Tests.ps1`: real 5.1 child processes with the module path of a PowerShell 7 shell, running a sandbox copy with stubs for the launcher and all process checks.
 - `Status.Tests.ps1`: login times from synthetic vendor logs, service states, exit codes and the read-only rule of the status command.

@@ -46,32 +46,6 @@ function Test-PortListening {
     finally { $client.Dispose() }
 }
 
-function Test-IbGatewayLoggedIn {
-    param(
-        [Parameter(Mandatory = $true)][datetime]$Since,
-        [string]$LogPath
-    )
-    if (-not $LogPath) { $LogPath = Join-Path $IbGatewayDir 'launcher.log' }
-    $path = $LogPath
-    if (-not (Test-Path -LiteralPath $path)) { return $false }
-    # Explicit disposal is required even when authentication is found before EOF.
-    $reader = [IO.File]::OpenText($path)
-    try {
-        while ($null -ne ($line = $reader.ReadLine())) {
-            if ($line -match '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d+\s+INFO\s+.*Authentication completed') {
-                $stamp = [datetime]::MinValue
-                if ([datetime]::TryParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss',
-                        [Globalization.CultureInfo]::InvariantCulture,
-                        [Globalization.DateTimeStyles]::None, [ref]$stamp) -and $stamp -ge $Since.AddSeconds(-5)) {
-                    return $true
-                }
-            }
-        }
-        return $false
-    }
-    finally { $reader.Dispose() }
-}
-
 . (Join-Path $PSScriptRoot 'credentials.ps1')
 . (Join-Path $PSScriptRoot 'process-runner.ps1')
 
