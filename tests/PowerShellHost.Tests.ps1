@@ -84,9 +84,10 @@ Describe 'Windows PowerShell 5.1 with a <Kind> PowerShell 7 module path' -ForEac
     }
     It 'prints only JSON with -Json' {
         $sandbox = New-CommandSandbox
-        $result = Invoke-InheritedChild -Modules $Modules -Directory $sandbox -Arguments '-File .\show-status.ps1 -Json'
+        $result = Invoke-InheritedChild -Modules $Modules -Directory $sandbox -Arguments '-File .\show-status.ps1 -Json -SecondLook'
         $result.ExitCode | Should -Be 0
         $status = $result.Output | ConvertFrom-Json
+        $status.looks | Should -Be 1
         $status.services.state | Should -Be @('ok', 'ok')
         $status.services.startsAtSignIn | Should -Be @($true, $false)
         $status.programs | Should -HaveCount 9

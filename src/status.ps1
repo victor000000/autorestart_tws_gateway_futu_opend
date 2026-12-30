@@ -114,9 +114,9 @@ function Get-GatewayConnection {
             $_.RemoteAddress -notmatch '^(127\.|::1$|::ffff:127\.)' })
     $session = @($outside | Where-Object { $_.RemotePort -eq $serverPort } | Sort-Object CreationTime -Descending)
     if ($session.Count) {
-        return [pscustomobject]@{ State = 'in'; Text = 'connected to IBKR since ' + $session[0].CreationTime.ToString('yyyy-MM-dd HH:mm:ss') }
+        return [pscustomobject]@{ State = 'in'; Reason = 'session-lost'; Text = 'connected to IBKR since ' + $session[0].CreationTime.ToString('yyyy-MM-dd HH:mm:ss') }
     }
-    return [pscustomobject]@{ State = 'out'; Text = 'no connection to the IBKR server now' }
+    return [pscustomobject]@{ State = 'out'; Reason = 'session-lost'; Text = 'no connection to the IBKR server now' }
 }
 
 function Get-DataServiceStatus {
@@ -126,12 +126,14 @@ function Get-DataServiceStatus {
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][int]$Port,
         [Parameter(Mandatory = $true)][scriptblock]$FindInstance,
-        # Receives the instance and returns one or more objects with State in, out or unknown.
+        # Receives the instance and returns one or more objects with State in, out or
+        # unknown. Their Reason says what an 'out' means; without one it is logged-out.
         [Parameter(Mandatory = $true)][scriptblock]$FindEvidence,
         # Only reported; $null means that it is not known.
         [AllowNull()][Nullable[bool]]$StartsAtSignIn
     )
     $state = 'unknown'
+    $reason = $null
     $parts = @()
     $instance = $null
     try {
@@ -149,19 +151,28 @@ function Get-DataServiceStatus {
 
         $evidence = @(if ($instance) { & $FindEvidence $instance })
         $parts += @($evidence | ForEach-Object { $_.Text })
-        if (-not $answers) { $state = 'missing' }
-        elseif ($owned -and $evidence.State -contains 'out') { $state = 'missing' }
+        $out = @($evidence | Where-Object { $_.State -eq 'out' })
+        if (-not $answers) {
+            $state = 'missing'
+            $reason = if ($instance) { 'port-closed' } else { 'not-running' }
+        }
+        elseif ($owned -and $out.Count) {
+            $state = 'missing'
+            # A failed login matters more than the connection that is gone with it.
+            $reason = if (@($out | Where-Object { $_.Reason -ne 'session-lost' }).Count) { 'logged-out' } else { 'session-lost' }
+        }
         elseif ($owned -and $evidence.Count -and $evidence.State -notcontains 'unknown') { $state = 'ok' }
     }
     catch {
         # The message can name private paths; the state is what callers need.
         $state = 'unknown'
+        $reason = $null
         $parts += 'could not be checked completely'
     }
     $parts += if ($null -eq $StartsAtSignIn) { 'start at sign-in not known' }
     elseif ($StartsAtSignIn) { 'starts at sign-in' } else { 'does not start at sign-in' }
     return [pscustomobject]@{
-        Name = $Name; State = $state; Port = $Port; Since = $(if ($instance) { $instance.Since })
+        Name = $Name; State = $state; Reason = $reason; Port = $Port; Since = $(if ($instance) { $instance.Since })
         StartsAtSignIn = $StartsAtSignIn; Text = $parts -join '; '
     }
 }
@@ -225,17 +236,18 @@ function Test-SignInStart {
 
 function ConvertTo-StatusJson {
     # For other programs. Names and states here are a contract; the text is for people.
-    param([Parameter(Mandatory = $true)][int]$Code, [object[]]$Services = @(), [object[]]$Programs = @(), [object[]]$Tasks = @())
+    param([Parameter(Mandatory = $true)]$Report)
     # The explicit $null matters: Windows PowerShell 5.1 writes an empty result as {}.
     $time = { param($Value) if ($Value) { ([datetime]$Value).ToString('yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture) } else { $null } }
     $document = [ordered]@{
         checkedAt = & $time (Get-Date)
-        code = $Code
-        services = @($Services | ForEach-Object {
-                [ordered]@{ name = $_.Name; state = $_.State; port = $_.Port; since = & $time $_.Since; startsAtSignIn = $_.StartsAtSignIn; text = $_.Text } })
-        programs = @($Programs | ForEach-Object {
+        code = $Report.Code
+        looks = $Report.Looks
+        services = @($Report.Services | ForEach-Object {
+                [ordered]@{ name = $_.Name; state = $_.State; reason = $_.Reason; port = $_.Port; since = & $time $_.Since; startsAtSignIn = $_.StartsAtSignIn; text = $_.Text } })
+        programs = @($Report.Programs | ForEach-Object {
                 [ordered]@{ name = $_.Name; groups = @($_.Groups); state = $_.State; since = & $time $_.Since } })
-        signInTasks = @($Tasks | ForEach-Object { [ordered]@{ name = $_.Name; state = $_.State; command = $_.Command } })
+        signInTasks = @($Report.Tasks | ForEach-Object { [ordered]@{ name = $_.Name; state = $_.State; command = $_.Command } })
     }
     return ConvertTo-Json -InputObject $document -Depth 4
 }
@@ -247,4 +259,52 @@ function Get-StatusExitCode {
     if (@($Services | Where-Object { $_.State -eq 'missing' }).Count) { return 1 }
     if (@(@($Services) + @($Programs) | Where-Object { $_.State -eq 'unknown' }).Count) { return 2 }
     return 0
+}
+
+function Get-StatusReport {
+    # One complete look at everything.
+    # $null means that the tasks could not be read, unlike an empty list.
+    try { $tasks = @(Get-SignInTask) } catch { $tasks = $null }
+    $atSignIn = @{}
+    foreach ($starter in 'start-ibgateway.ps1', 'start-futu-opend.ps1') {
+        $atSignIn[$starter] = if ($null -ne $tasks) { Test-SignInStart -Starter $starter -Tasks $tasks }
+    }
+    $services = @(
+        Get-DataServiceStatus -Name 'IB Gateway' -Port 4001 -StartsAtSignIn $atSignIn['start-ibgateway.ps1'] -FindEvidence {
+            param($Instance)
+            Get-GatewayLogin -Since $Instance.Since
+            Get-GatewayConnection -ProcessIds $Instance.Ids
+        } -FindInstance {
+            # Live instance only; the path selects the process and the file is not opened.
+            $hosted = @(Get-IbcGatewayProcesses -ConfigPath (Join-Path $ProjectRoot 'secrets/ibc-config.ini'))
+            Join-RunningInstance -Direct (Get-RunningInstance -Name 'ibgateway', 'ibgateway1') -Hosted $hosted
+        }
+        Get-DataServiceStatus -Name 'Futu OpenD' -Port 11111 -StartsAtSignIn $atSignIn['start-futu-opend.ps1'] -FindEvidence {
+            param($Instance)
+            Get-OpenDLogin -Since $Instance.Since
+        } -FindInstance {
+            Get-RunningInstance -Name 'Futu_OpenD'
+        }
+    )
+    $programs = @(Get-WorkspaceProgramStatus)
+    return [pscustomobject]@{
+        Code = Get-StatusExitCode -Services $services -Programs $programs
+        Looks = 1
+        Services = $services
+        Programs = $programs
+        Tasks = @($tasks | Where-Object { $_ })
+    }
+}
+
+function Get-SettledStatusReport {
+    # IBKR resets the Gateway session about once or twice a day for some 20 seconds.
+    # When nothing else is missing, look once more before calling it a failure.
+    param([ValidateRange(1, 300)][int]$DelaySeconds = 30)
+    $report = Get-StatusReport
+    $missing = @($report.Services | Where-Object { $_.State -eq 'missing' })
+    if ($missing.Count -eq 0 -or @($missing | Where-Object { $_.Reason -ne 'session-lost' }).Count) { return $report }
+    Start-Sleep -Seconds $DelaySeconds
+    $report = Get-StatusReport
+    $report.Looks = 2
+    return $report
 }

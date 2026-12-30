@@ -137,19 +137,25 @@ Describe 'Data service state' {
         $result = & $Check
         $result.State | Should -Be 'missing'
         $result.Text | Should -BeExactly 'not running; does not start at sign-in'
+        $result.Reason | Should -Be 'not-running'
     }
     It 'is missing when it runs but its port is closed' {
         Mock Test-ProcessPortOwner { $false }
-        (& $Check).State | Should -Be 'missing'
+        $result = & $Check
+        $result.State | Should -Be 'missing'
+        $result.Reason | Should -Be 'port-closed'
     }
     It 'is missing when it is logged out' {
-        $FakeLogin = [pscustomobject]@{ State = 'out'; Text = 'out' }
-        (& $Check).State | Should -Be 'missing'
+        $FakeLogin = @([pscustomobject]@{ State = 'out'; Text = 'out' }, [pscustomobject]@{ State = 'out'; Reason = 'session-lost'; Text = 'gone' })
+        $result = & $Check
+        $result.State | Should -Be 'missing'
+        $result.Reason | Should -Be 'logged-out'
     }
     It 'is missing when it logged in but lost its connection' {
         $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
-            $FakeLogin; [pscustomobject]@{ State = 'out'; Text = 'no connection' } }
+            $FakeLogin; [pscustomobject]@{ State = 'out'; Reason = 'session-lost'; Text = 'no connection' } }
         $result.State | Should -Be 'missing'
+        $result.Reason | Should -Be 'session-lost'
         $result.Text | Should -Match 'login text; no connection; start at sign-in not known$'
     }
     It 'is not known when one of two pieces of evidence is not known' {
@@ -230,15 +236,52 @@ Describe 'Sign-in tasks' {
 
 Describe 'JSON for other programs' {
     It 'keeps lists as lists, times with their offset, and unknown values as null' {
-        $json = ConvertTo-StatusJson -Code 2 -Services @(
-            [pscustomobject]@{ Name = 'Demo'; State = 'unknown'; Port = 4001; Since = $null; StartsAtSignIn = $null; Text = 'text' }
-        ) -Programs @([pscustomobject]@{ Name = 'Excel'; Groups = @('CN'); State = 'runs'; Since = $Start; Text = 'text' }) -Tasks @()
+        $json = ConvertTo-StatusJson -Report ([pscustomobject]@{ Code = 2; Looks = 1; Tasks = @(); Services = @(
+            [pscustomobject]@{ Name = 'Demo'; State = 'unknown'; Reason = $null; Port = 4001; Since = $null; StartsAtSignIn = $null; Text = 'text' }
+        ); Programs = @([pscustomobject]@{ Name = 'Excel'; Groups = @('CN'); State = 'runs'; Since = $Start; Text = 'text' }) })
         # Compare text: PowerShell 7 would turn the time strings into dates.
         $flat = $json -replace '\s+', ''
-        $flat | Should -Match '"code":2,"services":\[\{"name":"Demo","state":"unknown","port":4001,"since":null,"startsAtSignIn":null,"text":"text"\}\]'
+        $flat | Should -Match '"code":2,"looks":1,"services":\[\{"name":"Demo","state":"unknown","reason":null,"port":4001,"since":null,"startsAtSignIn":null,"text":"text"\}\]'
         $flat | Should -Match '"programs":\[\{"name":"Excel","groups":\["CN"\],"state":"runs","since":"2026-01-02T07:00:06[+-]\d\d:\d\d"\}\]'
         $flat | Should -Match '"signInTasks":\[\]'
         ($json | ConvertFrom-Json).code | Should -Be 2
+    }
+}
+
+Describe 'Second look' {
+    BeforeEach {
+        Mock Start-Sleep {}
+        $script:LookCount = 0
+        Mock Get-StatusReport {
+            $reasons = $Rounds[$script:LookCount]
+            $script:LookCount++
+            $services = @($reasons | ForEach-Object { [pscustomobject]@{ State = $(if ($_) { 'missing' } else { 'ok' }); Reason = $_ } })
+            [pscustomobject]@{ Code = (Get-StatusExitCode -Services $services); Looks = 1; Services = $services }
+        }
+    }
+    It 'waits 30 seconds once and reports the recovered session' {
+        $Rounds = @(@('session-lost', $null), @($null, $null))
+        $report = Get-SettledStatusReport
+        $report.Code | Should -Be 0
+        $report.Looks | Should -Be 2
+        Should -Invoke Start-Sleep -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 30 }
+    }
+    It 'reports a session that stays lost, without a third look' {
+        $Rounds = @(@('session-lost', $null), @('session-lost', $null))
+        (Get-SettledStatusReport).Code | Should -Be 1
+        $script:LookCount | Should -Be 2
+    }
+    It 'answers at once when <Case>' -ForEach @(
+        @{ Case = 'all is ready'; First = @($null, $null); Code = 0 }
+        @{ Case = 'OpenD is missing too'; First = @('session-lost', 'not-running'); Code = 1 }
+        @{ Case = 'Gateway is logged out'; First = @('logged-out', $null); Code = 1 }
+    ) {
+        $Rounds = @(, $First)
+        $report = Get-SettledStatusReport
+        $report.Code | Should -Be $Code
+        $report.Looks | Should -Be 1
+        Should -Invoke Start-Sleep -Times 0 -Exactly
     }
 }
 
@@ -262,7 +305,8 @@ Describe 'The command only looks' {
             $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepositoryRoot $file), [ref]$tokens, [ref]$errors)
             $calls = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
             $calls | Should -Not -BeNullOrEmpty
-            $calls | Where-Object { $_ -match '^(Start|Stop|Invoke|Set|Add|Remove|Out|Write|Send|Show|Hide|Restart)-' } | Should -BeNullOrEmpty
+            # Waiting is the one Start- command that starts nothing.
+            $calls | Where-Object { $_ -ne 'Start-Sleep' -and $_ -match '^(Start|Stop|Invoke|Set|Add|Remove|Out|Write|Send|Show|Hide|Restart)-' } | Should -BeNullOrEmpty
         }
     }
 }

@@ -1,6 +1,6 @@
 # Trading application launcher
 
-Version **0.0.11**. See the [changes by version](docs/changes.md).
+Version **0.0.12**. See the [changes by version](docs/changes.md).
 
 Windows PowerShell scripts for launching CN and US trading workspaces, Futu OpenD, and IB Gateway. Run commands in an interactive Windows desktop under the user who owns the credentials.
 

@@ -2,6 +2,11 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.12
+
+- `show-status.ps1 -SecondLook` looks again after 30 seconds when only the IBKR session is missing, so IBKR's short daily reset does not count as a failure.
+- The JSON output says why a service is missing (`reason`) and how often the command looked (`looks`).
+
 ## 0.0.11
 
 - `setup-autostart-task.ps1 -Task FutuOpenD -Remove` takes the sign-in task back. It removes only a task with the name and command that this project registers.
