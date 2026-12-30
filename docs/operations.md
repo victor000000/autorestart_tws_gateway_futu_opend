@@ -89,6 +89,19 @@ $LASTEXITCODE
 
 A CN or US program that is closed is normal and does not change the code. The login time comes from the vendor's own log since the current start: `launcher.log` for Gateway and `FTGatewayGui_*.log` for OpenD. Only times and login states are printed, never a line from those logs. For Gateway, the last completed login can be hours old, so the command also looks for its connection to the IBKR server, on the port named by `RemotePortOrderRouting` in Gateway's `jts.ini`. IBKR resets this session about once or twice a day. Gateway reconnects by itself within about half a minute, and a check in that time returns 1, so repeat it before acting on it. For OpenD, a lost market data login counts as missing, while a lost trading connection is only reported. OBS shows as running, not as recording.
 
+The last lines show this project's sign-in tasks as `ON` or `OFF`, and each data service says whether an enabled task starts it at sign-in. This says nothing about the present, so it never changes the exit code.
+
+`-Json` prints one JSON object for other programs. The exit code stays the same and is repeated as `code`. If the command itself breaks off, it returns 2 and prints no JSON.
+
+| Key | Content |
+| --- | --- |
+| `checkedAt`, `code` | Local time with offset, and the exit code |
+| `services` | `name`, `state` (`ok`, `missing`, `unknown`), `port`, `since`, `startsAtSignIn` (`null` when not known), `text` |
+| `programs` | `name`, `groups`, `state` (`runs`, `off`, `unknown`), `since` |
+| `signInTasks` | `name`, `state` (`on`, `off`), `command` |
+
+Use `state` and `code` in programs. `text` is for people and can change.
+
 ## Troubleshooting
 
 | Symptom | Check / next action |

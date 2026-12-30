@@ -124,19 +124,19 @@ Describe 'Data service state' {
         $script:FakeLogin = [pscustomobject]@{ State = 'in'; Text = 'login text' }
         Mock Test-ProcessPortOwner { $true }
         Mock Test-PortListening { $false }
-        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence { $FakeLogin } }
+        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -StartsAtSignIn $false -FindInstance { $FakeInstance } -FindEvidence { $FakeLogin } }
     }
     It 'is ok when it runs, owns its port and is logged in' {
         $result = & $Check
         $result.State | Should -Be 'ok'
-        $result.Text | Should -BeExactly 'runs since 2026-01-02 07:00:06; port 4001 accepts connections; login text'
+        $result.Text | Should -BeExactly 'runs since 2026-01-02 07:00:06; port 4001 accepts connections; login text; does not start at sign-in'
     }
     It 'is missing when it does not run' {
         $FakeInstance = $null
         Mock Test-ProcessPortOwner { $false }
         $result = & $Check
         $result.State | Should -Be 'missing'
-        $result.Text | Should -BeExactly 'not running'
+        $result.Text | Should -BeExactly 'not running; does not start at sign-in'
     }
     It 'is missing when it runs but its port is closed' {
         Mock Test-ProcessPortOwner { $false }
@@ -150,7 +150,7 @@ Describe 'Data service state' {
         $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
             $FakeLogin; [pscustomobject]@{ State = 'out'; Text = 'no connection' } }
         $result.State | Should -Be 'missing'
-        $result.Text | Should -Match 'login text; no connection$'
+        $result.Text | Should -Match 'login text; no connection; start at sign-in not known$'
     }
     It 'is not known when one of two pieces of evidence is not known' {
         (Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
@@ -180,14 +180,65 @@ Describe 'CN and US programs' {
         Mock Get-Process { if ($Name -contains 'obs64') { [pscustomobject]@{ Id = 5; StartTime = $Start } } }
         Mock Get-IbcProcesses { [pscustomobject]@{ ProcessId = 6; CreationDate = $Start } }
         $result = @(Get-WorkspaceProgramStatus)
-        $result.Name | Should -Be @('Excel (CN, US)', 'OBS (CN, US)', 'Q73N (CN)', 'AlgoMaster (CN)', 'wh6 (CN)', 'Futubull (CN, US)', 'TWS (US)', 'thinkorswim (US)', 'TradingView (US)')
-        @($result | Where-Object State -eq 'runs').Name | Should -Be @('OBS (CN, US)', 'TWS (US)')
+        $result.Name | Should -Be @('Excel', 'OBS', 'Q73N', 'AlgoMaster', 'wh6', 'Futubull', 'TWS', 'thinkorswim', 'TradingView')
+        ($result[0].Groups + $result[2].Groups + $result[6].Groups) | Should -Be @('CN', 'US', 'CN', 'US')
+        @($result | Where-Object State -eq 'runs').Name | Should -Be @('OBS', 'TWS')
         @($result | Where-Object State -eq 'off') | Should -HaveCount 7
     }
     It 'marks a program as not known when its check fails' {
         Mock Get-Process { }
         Mock Get-IbcProcesses { throw 'synthetic' }
-        @(Get-WorkspaceProgramStatus | Where-Object State -eq 'unknown').Name | Should -Be 'TWS (US)'
+        @(Get-WorkspaceProgramStatus | Where-Object State -eq 'unknown').Name | Should -Be 'TWS'
+    }
+}
+
+Describe 'Sign-in tasks' {
+    BeforeAll {
+        function New-FakeTask {
+            param([string]$Name, [string]$Command, [string]$State = 'Ready', [string]$Trigger = 'MSFT_TaskLogonTrigger', [bool]$Enabled = $true, [string]$Root = $ProjectRoot)
+            [pscustomobject]@{
+                TaskName = $Name; State = $State
+                Actions = @([pscustomobject]@{ Arguments = "--headless `"powershell.exe`" -File `"$Root\$Command`" -TimeoutSeconds 900" })
+                Triggers = @([pscustomobject]@{ Enabled = $Enabled; CimClass = [pscustomobject]@{ CimClassName = $Trigger } })
+            }
+        }
+    }
+    It 'lists only sign-in tasks of this project folder and whether they are on' {
+        Mock Get-ScheduledTask {
+            New-FakeTask -Name 'on' -Command 'start-ibgateway.ps1'
+            New-FakeTask -Name 'disabled' -Command 'start-yongchun.ps1' -State 'Disabled'
+            New-FakeTask -Name 'trigger off' -Command 'start-tws.ps1' -Enabled $false
+            New-FakeTask -Name 'daily' -Command 'start-tws.ps1' -Trigger 'MSFT_TaskDailyTrigger'
+            New-FakeTask -Name 'other project' -Command 'start-tws.ps1' -Root 'C:\synthetic'
+        }
+        $result = @(Get-SignInTask)
+        $result.Name | Should -Be @('on', 'disabled', 'trigger off')
+        $result.State | Should -Be @('on', 'off', 'off')
+        $result[0].Command | Should -BeExactly 'start-ibgateway.ps1'
+    }
+    It 'says <Expected> for OpenD when the task for <Command> is <State>' -ForEach @(
+        @{ Command = 'start-futu-opend.ps1'; State = 'on'; Expected = $true }
+        @{ Command = 'start-futu-opend.ps1'; State = 'off'; Expected = $false }
+        @{ Command = 'start-data-maintenance.ps1'; State = 'on'; Expected = $true }
+        @{ Command = 'autostart-trading-apps.ps1'; State = 'on'; Expected = $true }
+        @{ Command = 'start-ibgateway.ps1'; State = 'on'; Expected = $false }
+    ) {
+        Test-SignInStart -Starter 'start-futu-opend.ps1' -Tasks @([pscustomobject]@{ State = $State; Command = $Command }) | Should -Be $Expected
+    }
+    It 'says no when there is no task' { Test-SignInStart -Starter 'start-futu-opend.ps1' -Tasks @() | Should -BeFalse }
+}
+
+Describe 'JSON for other programs' {
+    It 'keeps lists as lists, times with their offset, and unknown values as null' {
+        $json = ConvertTo-StatusJson -Code 2 -Services @(
+            [pscustomobject]@{ Name = 'Demo'; State = 'unknown'; Port = 4001; Since = $null; StartsAtSignIn = $null; Text = 'text' }
+        ) -Programs @([pscustomobject]@{ Name = 'Excel'; Groups = @('CN'); State = 'runs'; Since = $Start; Text = 'text' }) -Tasks @()
+        # Compare text: PowerShell 7 would turn the time strings into dates.
+        $flat = $json -replace '\s+', ''
+        $flat | Should -Match '"code":2,"services":\[\{"name":"Demo","state":"unknown","port":4001,"since":null,"startsAtSignIn":null,"text":"text"\}\]'
+        $flat | Should -Match '"programs":\[\{"name":"Excel","groups":\["CN"\],"state":"runs","since":"2026-01-02T07:00:06[+-]\d\d:\d\d"\}\]'
+        $flat | Should -Match '"signInTasks":\[\]'
+        ($json | ConvertFrom-Json).code | Should -Be 2
     }
 }
 

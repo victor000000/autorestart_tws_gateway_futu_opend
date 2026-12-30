@@ -127,10 +127,13 @@ function Get-DataServiceStatus {
         [Parameter(Mandatory = $true)][int]$Port,
         [Parameter(Mandatory = $true)][scriptblock]$FindInstance,
         # Receives the instance and returns one or more objects with State in, out or unknown.
-        [Parameter(Mandatory = $true)][scriptblock]$FindEvidence
+        [Parameter(Mandatory = $true)][scriptblock]$FindEvidence,
+        # Only reported; $null means that it is not known.
+        [AllowNull()][Nullable[bool]]$StartsAtSignIn
     )
     $state = 'unknown'
     $parts = @()
+    $instance = $null
     try {
         $instance = & $FindInstance
         $ids = @(if ($instance) { $instance.Ids })
@@ -155,7 +158,12 @@ function Get-DataServiceStatus {
         $state = 'unknown'
         $parts += 'could not be checked completely'
     }
-    return [pscustomobject]@{ Name = $Name; State = $state; Text = $parts -join '; ' }
+    $parts += if ($null -eq $StartsAtSignIn) { 'start at sign-in not known' }
+    elseif ($StartsAtSignIn) { 'starts at sign-in' } else { 'does not start at sign-in' }
+    return [pscustomobject]@{
+        Name = $Name; State = $state; Port = $Port; Since = $(if ($instance) { $instance.Since })
+        StartsAtSignIn = $StartsAtSignIn; Text = $parts -join '; '
+    }
 }
 
 function Get-WorkspaceProgramStatus {
@@ -172,6 +180,7 @@ function Get-WorkspaceProgramStatus {
         $label = if ($labels.ContainsKey($key)) { $labels[$key] } else { $key }
         $state = 'unknown'
         $text = 'could not be checked'
+        $instance = $null
         try {
             $names = if ($apps.ContainsKey($key)) { $apps[$key].ProcessName } else { $special[$key] }
             if ($names) {
@@ -185,12 +194,55 @@ function Get-WorkspaceProgramStatus {
             }
         }
         catch { $state = 'unknown' }
-        [pscustomobject]@{ Name = "$label ($($members -join ', '))"; State = $state; Text = $text }
+        [pscustomobject]@{ Name = $label; Groups = $members; State = $state; Since = $(if ($instance) { $instance.Since }); Text = $text }
     }
+}
+
+function Get-SignInTask {
+    # Tasks with a sign-in trigger that run a command of this project folder.
+    $pattern = [regex]::Escape($ProjectRoot.TrimEnd('\')) + '[\\/](?<command>[\w-]+\.ps1)'
+    foreach ($task in @(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop)) {
+        $match = [regex]::Match((@($task.Actions | ForEach-Object { $_.Arguments }) -join ' '), $pattern, 'IgnoreCase')
+        $triggers = @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
+        if (-not $match.Success -or -not $triggers.Count) { continue }
+        $on = "$($task.State)" -ne 'Disabled' -and @($triggers | Where-Object { $_.Enabled }).Count -gt 0
+        $command = $match.Groups['command'].Value
+        [pscustomobject]@{ Name = $task.TaskName; State = $(if ($on) { 'on' } else { 'off' }); Command = $command; Text = "sign-in task for $command" }
+    }
+}
+
+function Test-SignInStart {
+    # A starter runs at sign-in when an enabled task calls it, or calls a group with it.
+    param([Parameter(Mandatory = $true)][string]$Starter, [AllowEmptyCollection()][object[]]$Tasks = @())
+    $groups = Import-PowerShellDataFile -LiteralPath (Join-Path $ProjectRoot 'config/groups.psd1')
+    $groupCommands = @{ 'autostart-trading-apps.ps1' = 'all'; 'start-data-maintenance.ps1' = 'maintenance' }
+    foreach ($task in @($Tasks | Where-Object { $_.State -eq 'on' })) {
+        if ($task.Command -eq $Starter) { return $true }
+        if ($groupCommands.ContainsKey($task.Command) -and $groups[$groupCommands[$task.Command]] -contains $Starter) { return $true }
+    }
+    return $false
+}
+
+function ConvertTo-StatusJson {
+    # For other programs. Names and states here are a contract; the text is for people.
+    param([Parameter(Mandatory = $true)][int]$Code, [object[]]$Services = @(), [object[]]$Programs = @(), [object[]]$Tasks = @())
+    # The explicit $null matters: Windows PowerShell 5.1 writes an empty result as {}.
+    $time = { param($Value) if ($Value) { ([datetime]$Value).ToString('yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture) } else { $null } }
+    $document = [ordered]@{
+        checkedAt = & $time (Get-Date)
+        code = $Code
+        services = @($Services | ForEach-Object {
+                [ordered]@{ name = $_.Name; state = $_.State; port = $_.Port; since = & $time $_.Since; startsAtSignIn = $_.StartsAtSignIn; text = $_.Text } })
+        programs = @($Programs | ForEach-Object {
+                [ordered]@{ name = $_.Name; groups = @($_.Groups); state = $_.State; since = & $time $_.Since } })
+        signInTasks = @($Tasks | ForEach-Object { [ordered]@{ name = $_.Name; state = $_.State; command = $_.Command } })
+    }
+    return ConvertTo-Json -InputObject $document -Depth 4
 }
 
 function Get-StatusExitCode {
     # A closed CN or US program is normal and does not count; a failed check does.
+    # Sign-in tasks say nothing about now, so they never count.
     param([Parameter(Mandatory = $true)][object[]]$Services, [AllowEmptyCollection()][object[]]$Programs = @())
     if (@($Services | Where-Object { $_.State -eq 'missing' }).Count) { return 1 }
     if (@(@($Services) + @($Programs) | Where-Object { $_.State -eq 'unknown' }).Count) { return 2 }

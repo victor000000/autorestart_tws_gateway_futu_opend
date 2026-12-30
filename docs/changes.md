@@ -2,6 +2,11 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.9
+
+- `show-status.ps1 -Json` prints the same facts for other programs.
+- The status shows the project's sign-in tasks, on or off, and whether anything starts each data service at sign-in.
+
 ## 0.0.8
 
 - `show-status.ps1` now sees when IB Gateway lost its session after the login. It looks for the connection to the IBKR server and shows since when it exists. Without it, Gateway counts as missing.

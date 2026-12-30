@@ -58,6 +58,7 @@ function Start-ProjectScript { param(`$Name, `$ScriptArguments, [switch]`$PassTh
         Add-Content -LiteralPath (Join-Path $sandbox 'src/status.ps1') -Encoding UTF8 -Value @"
 
 function Get-RunningInstance { param(`$Name) [pscustomobject]@{ Ids = @(1); Since = [datetime]'2026-01-02 07:00:06' } }
+function Get-SignInTask { [pscustomobject]@{ Name = 'Synthetic'; State = 'on'; Command = 'start-ibgateway.ps1'; Text = 'synthetic task' } }
 function Get-IbcProcesses { param(`$Application) }
 function Test-ProcessPortOwner { param(`$Port, `$ProcessIds) `$true }
 function Test-PortListening { param(`$Port) `$true }
@@ -79,7 +80,17 @@ Describe 'Windows PowerShell 5.1 with a <Kind> PowerShell 7 module path' -ForEac
         $result = Invoke-InheritedChild -Modules $Modules -Directory $sandbox -Arguments '-File .\show-status.ps1'
         $result.Error | Should -BeNullOrEmpty
         $result.ExitCode | Should -Be 0
-        @($result.Output -split '\r?\n' | Where-Object { $_ }) | Should -HaveCount 11
+        @($result.Output -split '\r?\n' | Where-Object { $_ }) | Should -HaveCount 12
+    }
+    It 'prints only JSON with -Json' {
+        $sandbox = New-CommandSandbox
+        $result = Invoke-InheritedChild -Modules $Modules -Directory $sandbox -Arguments '-File .\show-status.ps1 -Json'
+        $result.ExitCode | Should -Be 0
+        $status = $result.Output | ConvertFrom-Json
+        $status.services.state | Should -Be @('ok', 'ok')
+        $status.services.startsAtSignIn | Should -Be @($true, $false)
+        $status.programs | Should -HaveCount 9
+        $status.signInTasks.name | Should -Be 'Synthetic'
     }
     It 'dispatches the maintenance group' {
         $sandbox = New-CommandSandbox
