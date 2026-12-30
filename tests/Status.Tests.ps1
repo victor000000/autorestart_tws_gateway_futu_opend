@@ -50,21 +50,20 @@ Describe 'Gateway connection to IBKR' {
         $script:Settings = Join-Path (New-StatusFolder) 'jts.ini'
         [IO.File]::WriteAllLines($Settings, @('[Logon]', 'RemotePortOrderRouting=4001', 'UserNameToDirectory=synthetic'))
         $script:Connections = @()
-        Mock Get-NetTCPConnection { $Connections }
         function New-FakeConnection {
             param([int]$RemotePort, [int]$LocalPort = 50000, [string]$Address = '192.0.2.1', [int]$Owner = 11, [string]$Time = '2026-01-02 13:15:43')
-            [pscustomobject]@{ OwningProcess = $Owner; LocalPort = $LocalPort; RemotePort = $RemotePort; RemoteAddress = $Address; CreationTime = [datetime]$Time }
+            [pscustomobject]@{ State = 'Established'; OwningProcess = $Owner; LocalPort = $LocalPort; RemotePort = $RemotePort; RemoteAddress = $Address; CreationTime = [datetime]$Time }
         }
     }
     It 'reports since when the session is connected' {
         $script:Connections = @((New-FakeConnection 4000 -Time '2026-01-02 07:00:20'), (New-FakeConnection 4001))
-        $result = Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings
+        $result = Get-GatewayConnection -ProcessIds 11 -Connections $Connections -SettingsPath $Settings
         $result.State | Should -Be 'in'
         $result.Text | Should -BeExactly 'connected to IBKR since 2026-01-02 13:15:43'
     }
     It 'reports a lost session although market data connections are open' {
         $script:Connections = @(New-FakeConnection 4000)
-        (Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings).State | Should -Be 'out'
+        (Get-GatewayConnection -ProcessIds 11 -Connections $Connections -SettingsPath $Settings).State | Should -Be 'out'
     }
     It 'does not count <What>' -ForEach @(
         @{ What = 'an API client on another computer'; Values = @{ RemotePort = 4001; LocalPort = 4001 } }
@@ -72,12 +71,12 @@ Describe 'Gateway connection to IBKR' {
         @{ What = 'the connection of another program'; Values = @{ RemotePort = 4001; Owner = 12 } }
     ) {
         $script:Connections = @(New-FakeConnection @Values)
-        (Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings).State | Should -Be 'out'
+        (Get-GatewayConnection -ProcessIds 11 -Connections $Connections -SettingsPath $Settings).State | Should -Be 'out'
     }
     It 'uses the server port from the Gateway settings' {
         [IO.File]::WriteAllLines($Settings, @('[Logon]', 'RemotePortOrderRouting=4000'))
         $script:Connections = @(New-FakeConnection 4000)
-        (Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings).State | Should -Be 'in'
+        (Get-GatewayConnection -ProcessIds 11 -Connections $Connections -SettingsPath $Settings).State | Should -Be 'in'
     }
 }
 
@@ -122,9 +121,9 @@ Describe 'Data service state' {
     BeforeEach {
         $script:FakeInstance = [pscustomobject]@{ Ids = @(11); Since = $Start }
         $script:FakeLogin = [pscustomobject]@{ State = 'in'; Text = 'login text' }
-        Mock Test-ProcessPortOwner { $true }
-        Mock Test-PortListening { $false }
-        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -StartsAtSignIn $false -FindInstance { $FakeInstance } -FindEvidence { $FakeLogin } }
+        $script:FakeListeners = @([pscustomobject]@{ State = 'Listen'; LocalPort = 4001; OwningProcess = 11 })
+        Mock Test-PortListening { $true }
+        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -Connections $FakeListeners -StartsAtSignIn $false -FindInstance { $FakeInstance } -FindEvidence { $FakeLogin } }
     }
     It 'is ok when it runs, owns its port and is logged in' {
         $result = & $Check
@@ -133,15 +132,16 @@ Describe 'Data service state' {
     }
     It 'is missing when it does not run' {
         $FakeInstance = $null
-        Mock Test-ProcessPortOwner { $false }
+        $FakeListeners = @()
         $result = & $Check
         $result.State | Should -Be 'missing'
         $result.Text | Should -BeExactly 'not running; does not start at sign-in'
         $result.Reason | Should -Be 'not-running'
     }
-    It 'is missing when it runs but its port is closed' {
-        Mock Test-ProcessPortOwner { $false }
+    It 'is missing when it runs but its port is closed, without trying to connect' {
+        $FakeListeners = @()
         $result = & $Check
+        Should -Invoke Test-PortListening -Times 0 -Exactly
         $result.State | Should -Be 'missing'
         $result.Reason | Should -Be 'port-closed'
     }
@@ -152,30 +152,37 @@ Describe 'Data service state' {
         $result.Reason | Should -Be 'logged-out'
     }
     It 'is missing when it logged in but lost its connection' {
-        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
+        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -Connections $FakeListeners -FindInstance { $FakeInstance } -FindEvidence {
             $FakeLogin; [pscustomobject]@{ State = 'out'; Reason = 'session-lost'; Text = 'no connection' } }
         $result.State | Should -Be 'missing'
         $result.Reason | Should -Be 'session-lost'
         $result.Text | Should -Match 'login text; no connection; start at sign-in not known$'
     }
     It 'is not known when one of two pieces of evidence is not known' {
-        (Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
+        (Get-DataServiceStatus -Name 'Demo' -Port 4001 -Connections $FakeListeners -FindInstance { $FakeInstance } -FindEvidence {
             $FakeLogin; [pscustomobject]@{ State = 'unknown'; Text = 'none' } }).State | Should -Be 'unknown'
     }
     It 'is not known without any evidence' {
-        (Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence { }).State | Should -Be 'unknown'
+        (Get-DataServiceStatus -Name 'Demo' -Port 4001 -Connections $FakeListeners -FindInstance { $FakeInstance } -FindEvidence { }).State | Should -Be 'unknown'
     }
     It 'is not known without a login record' {
         $FakeLogin = [pscustomobject]@{ State = 'unknown'; Text = 'none' }
         (& $Check).State | Should -Be 'unknown'
     }
     It 'is not known when another program answers on the port' {
-        Mock Test-ProcessPortOwner { $false }
-        Mock Test-PortListening { $true }
+        $FakeListeners = @([pscustomobject]@{ State = 'Listen'; LocalPort = 4001; OwningProcess = 12 })
+        (& $Check).State | Should -Be 'unknown'
+    }
+    It 'is missing when its port is open but refuses the connection' {
+        Mock Test-PortListening { $false }
+        (& $Check).Reason | Should -Be 'port-closed'
+    }
+    It 'is not known when the network connections could not be read' {
+        $FakeListeners = $null
         (& $Check).State | Should -Be 'unknown'
     }
     It 'is not known when a check fails, and does not repeat the error text' {
-        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { throw 'private detail' } -FindEvidence { $FakeLogin }
+        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -Connections $FakeListeners -FindInstance { throw 'private detail' } -FindEvidence { $FakeLogin }
         $result.State | Should -Be 'unknown'
         $result.Text | Should -Not -Match 'private'
     }
@@ -201,20 +208,20 @@ Describe 'CN and US programs' {
 Describe 'Sign-in tasks' {
     BeforeAll {
         function New-FakeTask {
-            param([string]$Name, [string]$Command, [string]$State = 'Ready', [string]$Trigger = 'MSFT_TaskLogonTrigger', [bool]$Enabled = $true, [string]$Root = $ProjectRoot)
+            param([string]$Name, [string]$Command, [string]$State = 'Ready', [string]$Trigger = 'sign-in', [bool]$Enabled = $true, [string]$Root = $ProjectRoot)
             [pscustomobject]@{
-                TaskName = $Name; State = $State
-                Actions = @([pscustomobject]@{ Arguments = "--headless `"powershell.exe`" -File `"$Root\$Command`" -TimeoutSeconds 900" })
-                Triggers = @([pscustomobject]@{ Enabled = $Enabled; CimClass = [pscustomobject]@{ CimClassName = $Trigger } })
+                Name = $Name; Enabled = $State -ne 'Disabled'
+                SignInTriggers = @(if ($Trigger -eq 'sign-in') { $Enabled })
+                Arguments = "--headless `"powershell.exe`" -File `"$Root\$Command`" -TimeoutSeconds 900"
             }
         }
     }
     It 'lists only sign-in tasks of this project folder and whether they are on' {
-        Mock Get-ScheduledTask {
+        Mock Get-RootTask {
             New-FakeTask -Name 'on' -Command 'start-ibgateway.ps1'
             New-FakeTask -Name 'disabled' -Command 'start-yongchun.ps1' -State 'Disabled'
             New-FakeTask -Name 'trigger off' -Command 'start-tws.ps1' -Enabled $false
-            New-FakeTask -Name 'daily' -Command 'start-tws.ps1' -Trigger 'MSFT_TaskDailyTrigger'
+            New-FakeTask -Name 'daily' -Command 'start-tws.ps1' -Trigger 'daily'
             New-FakeTask -Name 'other project' -Command 'start-tws.ps1' -Root 'C:\synthetic'
         }
         $result = @(Get-SignInTask)
@@ -245,6 +252,30 @@ Describe 'JSON for other programs' {
         $flat | Should -Match '"programs":\[\{"name":"Excel","groups":\["CN"\],"state":"runs","since":"2026-01-02T07:00:06[+-]\d\d:\d\d"\}\]'
         $flat | Should -Match '"signInTasks":\[\]'
         ($json | ConvertFrom-Json).code | Should -Be 2
+    }
+}
+
+Describe 'One complete look' {
+    It 'asks for the network connections once and shares the answer' {
+        Mock Get-ConnectionSnapshot { [pscustomobject]@{ State = 'Listen'; LocalPort = 4001; OwningProcess = 11 } }
+        Mock Get-NetTCPConnection { throw 'A second query' }
+        Mock Get-SignInTask {}
+        Mock Get-IbcProcesses {}
+        Mock Get-RunningInstance {}
+        Mock Test-PortListening { $true }
+        $report = Get-StatusReport
+        Should -Invoke Get-ConnectionSnapshot -Times 1 -Exactly
+        $report.Services.State | Should -Be @('unknown', 'missing')
+        $report.Code | Should -Be 1
+    }
+    It 'is not known, instead of missing, when that query fails' {
+        Mock Get-ConnectionSnapshot { throw 'synthetic' }
+        Mock Get-SignInTask {}
+        Mock Get-IbcProcesses {}
+        Mock Get-RunningInstance {}
+        $report = Get-StatusReport
+        $report.Services.State | Should -Be @('unknown', 'unknown')
+        $report.Code | Should -Be 2
     }
 }
 

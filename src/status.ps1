@@ -96,12 +96,18 @@ function Get-OpenDLogin {
     return [pscustomobject]@{ State = 'out'; Text = "not logged in for market data (last change $when)" }
 }
 
+function Get-ConnectionSnapshot {
+    # One query costs about a second whatever it asks for, so all checks share it.
+    return @(Get-NetTCPConnection -State Listen, Established -ErrorAction Stop)
+}
+
 function Get-GatewayConnection {
     # A login can be hours old, so look at the session itself: the connection from
     # Gateway to the IBKR server port in its settings. Market data uses other
     # connections, which stay open when this one is lost.
     param(
         [Parameter(Mandatory = $true)][int[]]$ProcessIds,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Connections,
         [int]$ApiPort = 4001,
         [string]$SettingsPath = (Join-Path $IbGatewayDir 'jts.ini')
     )
@@ -109,8 +115,8 @@ function Get-GatewayConnection {
     if ((Test-Path -LiteralPath $SettingsPath -PathType Leaf) -and
         (Get-LogTail -Path $SettingsPath) -match '(?m)^RemotePortOrderRouting=(\d{1,5})\r?$') { $serverPort = [int]$Matches[1] }
     # An API client on another computer is also an outside connection, but on the local API port.
-    $outside = @(Get-NetTCPConnection -State Established -ErrorAction Stop | Where-Object {
-            $ProcessIds -contains [int]$_.OwningProcess -and $_.LocalPort -ne $ApiPort -and
+    $outside = @($Connections | Where-Object {
+            $_.State -eq 'Established' -and $ProcessIds -contains [int]$_.OwningProcess -and $_.LocalPort -ne $ApiPort -and
             $_.RemoteAddress -notmatch '^(127\.|::1$|::ffff:127\.)' })
     $session = @($outside | Where-Object { $_.RemotePort -eq $serverPort } | Sort-Object CreationTime -Descending)
     if ($session.Count) {
@@ -125,6 +131,8 @@ function Get-DataServiceStatus {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][int]$Port,
+        # From Get-ConnectionSnapshot; $null when that failed.
+        [Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][object[]]$Connections,
         [Parameter(Mandatory = $true)][scriptblock]$FindInstance,
         # Receives the instance and returns one or more objects with State in, out or
         # unknown. Their Reason says what an 'out' means; without one it is logged-out.
@@ -139,8 +147,11 @@ function Get-DataServiceStatus {
     try {
         $instance = & $FindInstance
         $ids = @(if ($instance) { $instance.Ids })
-        $owned = Test-ProcessPortOwner -Port $Port -ProcessIds $ids
-        $answers = $owned -or (Test-PortListening -Port $Port)
+        if ($null -eq $Connections) { throw 'The network connections could not be read.' }
+        $listeners = @($Connections | Where-Object { $_.State -eq 'Listen' -and $_.LocalPort -eq $Port })
+        # Without a listener there is nothing to connect to, and trying takes two seconds.
+        $answers = $listeners.Count -gt 0 -and (Test-PortListening -Port $Port)
+        $owned = $answers -and @($listeners | Where-Object { $ids -contains [int]$_.OwningProcess }).Count -gt 0
         if (-not $instance) { $parts += 'not running' }
         elseif ($instance.Since) { $parts += 'runs since ' + $instance.Since.ToString('yyyy-MM-dd HH:mm:ss') }
         else { $parts += 'runs, start time not known' }
@@ -209,16 +220,31 @@ function Get-WorkspaceProgramStatus {
     }
 }
 
+function Get-RootTask {
+    # The scheduler's own interface: the same facts as Get-ScheduledTask, much faster.
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    foreach ($task in $service.GetFolder('\').GetTasks(1)) {
+        $definition = $task.Definition
+        [pscustomobject]@{
+            Name = $task.Name
+            Enabled = [bool]$task.Enabled
+            # Trigger type 9 is a sign-in; action type 0 runs a program.
+            SignInTriggers = @(foreach ($trigger in $definition.Triggers) { if ($trigger.Type -eq 9) { [bool]$trigger.Enabled } })
+            Arguments = @(foreach ($action in $definition.Actions) { if ($action.Type -eq 0) { $action.Arguments } }) -join ' '
+        }
+    }
+}
+
 function Get-SignInTask {
     # Tasks with a sign-in trigger that run a command of this project folder.
     $pattern = [regex]::Escape($ProjectRoot.TrimEnd('\')) + '[\\/](?<command>[\w-]+\.ps1)'
-    foreach ($task in @(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop)) {
-        $match = [regex]::Match((@($task.Actions | ForEach-Object { $_.Arguments }) -join ' '), $pattern, 'IgnoreCase')
-        $triggers = @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
-        if (-not $match.Success -or -not $triggers.Count) { continue }
-        $on = "$($task.State)" -ne 'Disabled' -and @($triggers | Where-Object { $_.Enabled }).Count -gt 0
+    foreach ($task in @(Get-RootTask)) {
+        $match = [regex]::Match([string]$task.Arguments, $pattern, 'IgnoreCase')
+        if (-not $match.Success -or -not $task.SignInTriggers.Count) { continue }
+        $on = $task.Enabled -and $task.SignInTriggers -contains $true
         $command = $match.Groups['command'].Value
-        [pscustomobject]@{ Name = $task.TaskName; State = $(if ($on) { 'on' } else { 'off' }); Command = $command; Text = "sign-in task for $command" }
+        [pscustomobject]@{ Name = $task.Name; State = $(if ($on) { 'on' } else { 'off' }); Command = $command; Text = "sign-in task for $command" }
     }
 }
 
@@ -269,17 +295,18 @@ function Get-StatusReport {
     foreach ($starter in 'start-ibgateway.ps1', 'start-futu-opend.ps1') {
         $atSignIn[$starter] = if ($null -ne $tasks) { Test-SignInStart -Starter $starter -Tasks $tasks }
     }
+    try { $connections = Get-ConnectionSnapshot } catch { $connections = $null }
     $services = @(
-        Get-DataServiceStatus -Name 'IB Gateway' -Port 4001 -StartsAtSignIn $atSignIn['start-ibgateway.ps1'] -FindEvidence {
+        Get-DataServiceStatus -Name 'IB Gateway' -Port 4001 -Connections $connections -StartsAtSignIn $atSignIn['start-ibgateway.ps1'] -FindEvidence {
             param($Instance)
             Get-GatewayLogin -Since $Instance.Since
-            Get-GatewayConnection -ProcessIds $Instance.Ids
+            Get-GatewayConnection -ProcessIds $Instance.Ids -Connections $connections
         } -FindInstance {
             # Live instance only; the path selects the process and the file is not opened.
             $hosted = @(Get-IbcGatewayProcesses -ConfigPath (Join-Path $ProjectRoot 'secrets/ibc-config.ini'))
             Join-RunningInstance -Direct (Get-RunningInstance -Name 'ibgateway', 'ibgateway1') -Hosted $hosted
         }
-        Get-DataServiceStatus -Name 'Futu OpenD' -Port 11111 -StartsAtSignIn $atSignIn['start-futu-opend.ps1'] -FindEvidence {
+        Get-DataServiceStatus -Name 'Futu OpenD' -Port 11111 -Connections $connections -StartsAtSignIn $atSignIn['start-futu-opend.ps1'] -FindEvidence {
             param($Instance)
             Get-OpenDLogin -Since $Instance.Since
         } -FindInstance {

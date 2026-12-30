@@ -60,10 +60,10 @@ function Start-ProjectScript { param(`$Name, `$ScriptArguments, [switch]`$PassTh
 function Get-RunningInstance { param(`$Name) [pscustomobject]@{ Ids = @(1); Since = [datetime]'2026-01-02 07:00:06' } }
 function Get-SignInTask { [pscustomobject]@{ Name = 'Synthetic'; State = 'on'; Command = 'start-ibgateway.ps1'; Text = 'synthetic task' } }
 function Get-IbcProcesses { param(`$Application) }
-function Test-ProcessPortOwner { param(`$Port, `$ProcessIds) `$true }
+function Get-ConnectionSnapshot { foreach (`$port in 4001, 11111) { [pscustomobject]@{ State = 'Listen'; LocalPort = `$port; OwningProcess = 1 } } }
 function Test-PortListening { param(`$Port) `$true }
 function Get-GatewayLogin { param(`$Since) [pscustomobject]@{ State = 'in'; Text = 'synthetic login' } }
-function Get-GatewayConnection { param(`$ProcessIds) [pscustomobject]@{ State = 'in'; Text = 'synthetic connection' } }
+function Get-GatewayConnection { param(`$ProcessIds, `$Connections) [pscustomobject]@{ State = 'in'; Text = 'synthetic connection' } }
 function Get-OpenDLogin { param(`$Since) [pscustomobject]@{ State = 'in'; Text = 'synthetic login' } }
 "@
         return $sandbox

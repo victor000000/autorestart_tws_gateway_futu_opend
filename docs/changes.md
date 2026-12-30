@@ -2,6 +2,10 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.13
+
+- `show-status.ps1` takes about 3 seconds instead of 6. All its checks share one query of the network connections, and it reads the sign-in tasks from the scheduler directly.
+
 ## 0.0.12
 
 - `show-status.ps1 -SecondLook` looks again after 30 seconds when only the IBKR session is missing, so IBKR's short daily reset does not count as a failure.
