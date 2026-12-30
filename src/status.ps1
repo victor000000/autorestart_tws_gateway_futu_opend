@@ -260,6 +260,8 @@ function Test-SignInStart {
     return $false
 }
 
+$TradingWebsitePort = 8770
+
 function Get-TradingWebsiteSetting {
     # Its folder and Linux user belong to this PC, so they are in a file that git ignores.
     param([string]$Path = (Join-Path $ProjectRoot 'config/local.psd1'))
@@ -275,7 +277,7 @@ function Get-TradingWebsiteSetting {
 
 function New-TradingWebsiteRequest {
     # Asks in the background, because Windows takes two seconds to refuse a closed port.
-    param([string]$Url = 'http://127.0.0.1:8770/')
+    param([string]$Url = "http://127.0.0.1:$TradingWebsitePort/")
     $client = New-Object Net.WebClient
     # A system proxy must not answer for this PC.
     $client.Proxy = $null

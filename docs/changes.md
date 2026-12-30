@@ -2,6 +2,10 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.15
+
+- `stop-trading-website.ps1` stops our own trading website. It checks port, module and folder, asks once like Ctrl+C, waits until the data is saved, and never ends anything by force.
+
 ## 0.0.14
 
 - `show-status.ps1` shows whether our own trading website answers. It is no data service and never changes the exit code.

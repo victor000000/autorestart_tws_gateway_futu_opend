@@ -22,6 +22,7 @@ Run from the repository root in 64-bit Windows PowerShell 5.1, for example `.\st
 | Other individual starters | `start-excel`, `start-obs`, `start-schwab`, `start-futubull`, `start-tradingview`, `start-shinny`, `start-yongchun`, `start-wh6`, `start-doublecmd` (all `.ps1`) |
 | `start-obs.ps1` | Starts OBS and begins recording with OBS's `--startrecording` switch; `-NoRecord` starts OBS without recording |
 | `start-trading-website.ps1` | Starts our own [trading website](#trading-website) in Ubuntu (WSL) with a hidden window; `-TimeoutSeconds 60` default; in no group |
+| `stop-trading-website.ps1` | Stops only that website, gently; `-TimeoutSeconds 30` default |
 | `stop-trading-apps.ps1` | `-Target Both` default; accepts `Futu` or `IBGateway` |
 | `stop-extra-apps.ps1` | Auxiliary targets listed under [stop and restart](#stop-and-restart) |
 | `restart-trading-apps.ps1` | Stop maintenance only, then dispatch `autostart-trading-apps.ps1` |
@@ -112,13 +113,13 @@ Use `state` and `code` in programs. `text` is for people and can change.
 .\start-trading-website.ps1
 ```
 
-This starts our own trading website in Ubuntu (WSL) and waits until <http://127.0.0.1:8770> answers. It needs the [local settings](setup.md#optional-trading-website). A website that already answers stays as it is, and nothing starts it at sign-in. The window is hidden, so stop it with this command, with the distribution name from your settings:
+This starts our own trading website in Ubuntu (WSL) and waits until <http://127.0.0.1:8770> answers. It needs the [local settings](setup.md#optional-trading-website). A website that already answers stays as it is, and nothing starts it at sign-in. The window is hidden, so stop it with this command:
 
 ```powershell
-wsl.exe -d Ubuntu --exec pkill -INT -f 'python[0-9.]* -m desk$'
+.\stop-trading-website.ps1
 ```
 
-It works like Ctrl+C: the website saves its data before it ends.
+It stops only the process that holds port 8770, runs `-m desk` and works in the folder from your settings. It asks once, like Ctrl+C, and waits up to 30 seconds (`-TimeoutSeconds`) until the website has saved its data and ended. It never ends anything by force. When the port belongs to something else, it says so and stops nothing. When nothing runs, it ends with 0.
 
 ## Troubleshooting
 

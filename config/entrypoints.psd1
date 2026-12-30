@@ -35,6 +35,7 @@
     'start-yongchun.ps1' = 'scripts/apps/start-yongchun.ps1'
     'stop-extra-apps.ps1' = 'scripts/operations/stop-extra-apps.ps1'
     'stop-trading-apps.ps1' = 'scripts/operations/stop-trading-apps.ps1'
+    'stop-trading-website.ps1' = 'scripts/apps/stop-trading-website.ps1'
     'type-secret.ps1' = 'scripts/tools/type-secret.ps1'
     'ui-input.ps1' = 'src/ui-input.ps1'
     'uia-helper.ps1' = 'scripts/tools/uia-helper.ps1'

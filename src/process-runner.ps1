@@ -152,6 +152,16 @@ function Invoke-AppGroup {
     }
 }
 
+function Invoke-LinuxCommand {
+    # One command in WSL, without a shell. PowerShell quotes only what has a space, which
+    # wsl.exe needs: it takes a quoted option for a Linux command.
+    param([Parameter(Mandatory = $true)]$Setting, [Parameter(Mandatory = $true)][string[]]$Command)
+    # With Stop, Windows PowerShell 5.1 would throw at the first line on the error stream.
+    $ErrorActionPreference = 'Continue'
+    $output = @(& (Join-Path $env:SystemRoot 'System32\wsl.exe') -d $Setting.Distribution -u $Setting.User --exec @Command 2>$null)
+    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $output }
+}
+
 function Get-IbcProcesses {
     param([ValidateSet('Gateway', 'Tws')][string]$Application = 'Gateway')
     $marker = '(?i)(?:^|\s)ibcalpha\.ibc\.Ibc' + $Application + '(?:\s|$)'
