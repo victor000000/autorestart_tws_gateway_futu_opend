@@ -2,6 +2,10 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.10
+
+- `setup-autostart-task.ps1 -Task FutuOpenD` can register a sign-in task that starts only Futu OpenD. Like the existing task it is disabled unless `-Enable` is given. Updating the source registers nothing.
+
 ## 0.0.9
 
 - `show-status.ps1 -Json` prints the same facts for other programs.

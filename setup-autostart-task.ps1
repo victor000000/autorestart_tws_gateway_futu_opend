@@ -1,5 +1,5 @@
 ﻿# Compatibility entry point. Edit the implementation, then run tools/Sync-EntryPoints.ps1.
-param([switch]$Enable)
+param([switch]$Enable, [ValidateSet('TradingApps', 'FutuOpenD')][string]$Task = 'TradingApps')
 $ErrorActionPreference = 'Stop'
 try {
     & (Join-Path $PSScriptRoot 'scripts/setup/setup-autostart-task.ps1') @PSBoundParameters @args

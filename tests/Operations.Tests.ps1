@@ -368,6 +368,23 @@ Describe 'Manual scheduled-task setup is opt-in and truthful' {
         Register-TradingAutostartTask -Enable
         $script:registeredSettings.Enabled | Should -Be $true
     }
+    It 'registers <Task> as <Name>, disabled, starting <Command> after <Delay>' -ForEach @(
+        @{ Task = 'TradingApps'; Name = 'TradingApps-Autostart'; Command = 'autostart-trading-apps.ps1'; Ending = '"'; Delay = 'PT20S' }
+        @{ Task = 'FutuOpenD'; Name = 'FutuOpenD-Logon'; Command = 'start-futu-opend.ps1'; Ending = '" -TimeoutSeconds 900'; Delay = 'PT60S' }
+    ) {
+        Mock New-ScheduledTaskAction { [pscustomobject]@{ Arguments = $Argument } }
+        Register-TradingAutostartTask -Task $Task
+        $expected = '-File "' + (Join-Path $repoRoot $Command) + $Ending
+        Test-Path -LiteralPath (Join-Path $repoRoot $Command) | Should -BeTrue
+        Assert-MockCalled Register-ScheduledTask -Scope It -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq $Name -and -not $Settings.Enabled -and $Trigger.Delay -eq $Delay -and
+            $Action.Arguments.EndsWith($expected)
+        }
+    }
+    It 'refuses a task it does not know' {
+        { Register-TradingAutostartTask -Task 'Unknown' } | Should -Throw
+        Assert-MockCalled Register-ScheduledTask -Scope It -Times 0 -Exactly
+    }
     It 'turns nonterminating registration errors into thrown failures without a Startup fallback' {
         Mock Register-ScheduledTask { Write-Error 'Mock scheduler denied access.' }
         { Register-TradingAutostartTask 2>$null } | Should -Throw

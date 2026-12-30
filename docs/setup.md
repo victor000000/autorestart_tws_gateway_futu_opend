@@ -75,7 +75,21 @@ Validate manual startup before registering a task. `setup-autostart-task.ps1` cr
 
 Registration uses `-Force` and can replace an existing task with that name. Inspect its state in Task Scheduler. No Startup-folder fallback is created on failure. Enabling the task does not remove manual authentication requirements or resolve Gateway/TWS session conflicts.
 
-Windows auto-logon is separate from this task. Its helper writes a password to Winlogon registry data; it is not required for manual use and is not part of this checklist.
+### Optional: Futu OpenD at sign-in
+
+Without a task, Futu OpenD has to be started by hand after each Windows restart. This registers `FutuOpenD-Logon`, which starts only OpenD, 60 seconds after sign-in, and waits up to 15 minutes for its port. It needs OpenD's own automatic login; the task enters no password.
+
+```powershell
+# Register it disabled, to inspect it first
+.\setup-autostart-task.ps1 -Task FutuOpenD
+
+# Register it enabled
+.\setup-autostart-task.ps1 -Task FutuOpenD -Enable
+```
+
+`show-status.ps1` then lists the task and whether it is on. To remove it, delete `FutuOpenD-Logon` in Task Scheduler.
+
+Windows auto-logon is separate from these tasks. Its helper writes a password to Winlogon registry data; it is not required for manual use and is not part of this checklist.
 
 ## Configuration changes and portable installs
 
