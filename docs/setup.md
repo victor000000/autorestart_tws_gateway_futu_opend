@@ -30,6 +30,18 @@ Q73N's installer stages the next release in a new version directory whose `Q73N.
 
 Maintenance readiness expects local TCP ports **11111 for Futu OpenD** and **4001 for Gateway**. Configure the applications to match these expectations. A deliberate port change requires reviewing the application settings, ownership checks in `scripts/apps/start-futu-opend.ps1` and `src/process-runner.ps1`, specialized Gateway configuration, consumers, docs, and tests together. Paper port 4002 is isolated in `src/paper-gateway.ps1` and `src/credentials.ps1`. An unrelated process listening on a port does not satisfy readiness.
 
+### Optional: trading website
+
+`show-status.ps1` and `start-trading-website.ps1` find the website through `config/local.psd1`. Git ignores this file, because folder and user name belong to one PC. Create it as UTF-8 with BOM:
+
+```powershell
+@{
+    TradingWebsite = @{ Distribution = 'Ubuntu'; User = '<linux-user>'; Folder = '/home/<linux-user>/<project>' }
+}
+```
+
+Without this file, the status leaves the website out and the start command says that it is not set up.
+
 ## Credentials and IBC
 
 For automatic IBKR credential entry, provide the locally configured IBC runtime under `ibc/`. Review its batch files and settings privately; runtime binaries and machine-specific files are intentionally not versioned. The live Gateway and TWS use IBC when their batch file exists and credential configuration returns usable credentials; a missing batch or an unavailable credential result selects direct launch for manual login. Credential read/validation/publication errors can terminate startup instead of falling back. `-UseDirectExe` explicitly selects direct launch.

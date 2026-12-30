@@ -5,6 +5,9 @@ logs/
 secrets/*
 !secrets/README.txt
 
+# Values of this PC only, such as folders and user names
+config/local.psd1
+
 # Locally customized IBC runtime and separate upstream source clone
 ibc/
 ibc-source/

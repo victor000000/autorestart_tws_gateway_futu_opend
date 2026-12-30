@@ -259,6 +259,7 @@ Describe 'One complete look' {
     It 'asks for the network connections once and shares the answer' {
         Mock Get-ConnectionSnapshot { [pscustomobject]@{ State = 'Listen'; LocalPort = 4001; OwningProcess = 11 } }
         Mock Get-NetTCPConnection { throw 'A second query' }
+        Mock Get-TradingWebsiteSetting {}
         Mock Get-SignInTask {}
         Mock Get-IbcProcesses {}
         Mock Get-RunningInstance {}
@@ -270,12 +271,91 @@ Describe 'One complete look' {
     }
     It 'is not known, instead of missing, when that query fails' {
         Mock Get-ConnectionSnapshot { throw 'synthetic' }
+        Mock Get-TradingWebsiteSetting {}
         Mock Get-SignInTask {}
         Mock Get-IbcProcesses {}
         Mock Get-RunningInstance {}
         $report = Get-StatusReport
         $report.Services.State | Should -Be @('unknown', 'unknown')
         $report.Code | Should -Be 2
+    }
+    It 'reports the website as <State> without changing the code' -ForEach @(
+        @{ State = 'runs'; Setting = { [pscustomobject]@{ Folder = '/synthetic' } } }
+        @{ State = 'off'; Setting = { [pscustomobject]@{ Folder = '/synthetic' } } }
+        @{ State = 'unknown'; Setting = { throw 'synthetic' } }
+    ) {
+        Mock Get-TradingWebsiteSetting $Setting
+        Mock New-TradingWebsiteRequest { [pscustomobject]@{} }
+        Mock Get-TradingWebsiteStatus { [pscustomobject]@{ State = $State } }
+        Mock Get-SignInTask {}
+        Mock Get-ConnectionSnapshot {}
+        Mock Get-DataServiceStatus { [pscustomobject]@{ State = 'ok' } }
+        Mock Get-WorkspaceProgramStatus {}
+        $report = Get-StatusReport
+        $report.Website.State | Should -Be $State
+        $report.Code | Should -Be 0
+    }
+}
+
+Describe 'Trading website' {
+    BeforeAll {
+        function New-FakeRequest {
+            param($Task)
+            $client = [pscustomobject]@{} | Add-Member -MemberType ScriptMethod -Name Dispose -Value {} -PassThru
+            [pscustomobject]@{ Url = 'http://127.0.0.1:1/'; Client = $client; Task = $Task; Clock = [Diagnostics.Stopwatch]::StartNew() }
+        }
+    }
+    It 'says <State> when <Case>' -ForEach @(
+        @{ Case = 'its own page answers'; Page = '<title>Trading desk</title>'; State = 'runs' }
+        @{ Case = 'another page answers'; Page = '<title>Other</title>'; State = 'unknown' }
+    ) {
+        $result = Get-TradingWebsiteStatus -Request (New-FakeRequest ([Threading.Tasks.Task]::FromResult([string]$Page)))
+        $result.State | Should -Be $State
+        $result.Text | Should -Not -Match 'title'
+    }
+    It 'is off when nothing answers in time or the port refuses' {
+        $open = New-Object 'Threading.Tasks.TaskCompletionSource[string]'
+        (Get-TradingWebsiteStatus -Request (New-FakeRequest $open.Task) -LimitMilliseconds 50).State | Should -Be 'off'
+        $refused = New-Object 'Threading.Tasks.TaskCompletionSource[string]'
+        $refused.SetException((New-Object Net.WebException 'refused'))
+        (Get-TradingWebsiteStatus -Request (New-FakeRequest $refused.Task)).State | Should -Be 'off'
+    }
+    It 'reads a real answer (<Status>) from a listener of this test' -ForEach @(
+        @{ Status = '200 OK'; State = 'runs' }
+        @{ Status = '500 Internal Server Error'; State = 'unknown' }
+    ) {
+        $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        try {
+            $request = New-TradingWebsiteRequest -Url "http://127.0.0.1:$($listener.LocalEndpoint.Port)/"
+            $accepted = $listener.AcceptTcpClientAsync()
+            $accepted.Wait(5000) | Should -BeTrue
+            $stream = $accepted.Result.GetStream()
+            $null = $stream.Read((New-Object byte[] 4096), 0, 4096)
+            $body = '<title>Trading desk</title>'
+            $answer = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Status`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n$body")
+            $stream.Write($answer, 0, $answer.Length)
+            $accepted.Result.Close()
+            (Get-TradingWebsiteStatus -Request $request -LimitMilliseconds 5000).State | Should -Be $State
+        }
+        finally { $listener.Stop() }
+    }
+    It 'reads the local file and refuses <Case>' -ForEach @(
+        @{ Case = 'nothing'; Text = "Distribution = 'Ubuntu'; User = 'demo'; Folder = '/srv/demo desk'"; Problem = $null }
+        @{ Case = 'a missing user'; Text = "Distribution = 'Ubuntu'; Folder = '/srv/demo'"; Problem = '*TradingWebsite.User*' }
+        @{ Case = 'an option as a name'; Text = "Distribution = '--shutdown'; User = 'demo'; Folder = '/srv/demo'"; Problem = '*TradingWebsite.Distribution*' }
+        @{ Case = 'a Windows folder'; Text = "Distribution = 'Ubuntu'; User = 'demo'; Folder = 'C:\demo'"; Problem = '*TradingWebsite.Folder*' }
+    ) {
+        $path = Join-Path (New-StatusFolder) 'local.psd1'
+        Set-Content -LiteralPath $path -Value "@{ TradingWebsite = @{ $Text } }"
+        if ($Problem) { { Get-TradingWebsiteSetting -Path $path } | Should -Throw $Problem }
+        else { (Get-TradingWebsiteSetting -Path $path).Folder | Should -BeExactly '/srv/demo desk' }
+    }
+    It 'is not set up without the local file or its entry' {
+        $folder = New-StatusFolder
+        Get-TradingWebsiteSetting -Path (Join-Path $folder 'local.psd1') | Should -BeNullOrEmpty
+        Set-Content -LiteralPath (Join-Path $folder 'local.psd1') -Value '@{}'
+        Get-TradingWebsiteSetting -Path (Join-Path $folder 'local.psd1') | Should -BeNullOrEmpty
     }
 }
 

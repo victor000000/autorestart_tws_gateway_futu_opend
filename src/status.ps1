@@ -260,6 +260,50 @@ function Test-SignInStart {
     return $false
 }
 
+function Get-TradingWebsiteSetting {
+    # Its folder and Linux user belong to this PC, so they are in a file that git ignores.
+    param([string]$Path = (Join-Path $ProjectRoot 'config/local.psd1'))
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    $setting = (Import-PowerShellDataFile -LiteralPath $Path -ErrorAction Stop).TradingWebsite
+    if (-not $setting) { return }
+    $patterns = [ordered]@{ Distribution = '^\w[\w.-]*$'; User = '^[a-z_][a-z0-9_-]*$'; Folder = '^/[^"\\]+$' }
+    foreach ($key in $patterns.Keys) {
+        if ([string]$setting[$key] -cnotmatch $patterns[$key]) { throw "TradingWebsite.$key in config/local.psd1 is missing or not valid." }
+    }
+    return [pscustomobject]@{ Distribution = $setting.Distribution; User = $setting.User; Folder = $setting.Folder }
+}
+
+function New-TradingWebsiteRequest {
+    # Asks in the background, because Windows takes two seconds to refuse a closed port.
+    param([string]$Url = 'http://127.0.0.1:8770/')
+    $client = New-Object Net.WebClient
+    # A system proxy must not answer for this PC.
+    $client.Proxy = $null
+    return [pscustomobject]@{ Url = $Url; Client = $client; Task = $client.DownloadStringTaskAsync($Url); Clock = [Diagnostics.Stopwatch]::StartNew() }
+}
+
+function Get-TradingWebsiteStatus {
+    # The time limit counts from the request. The page itself is only compared, never shown.
+    param([Parameter(Mandatory = $true)]$Request, [int]$LimitMilliseconds = 2000)
+    $url = $Request.Url.TrimEnd('/')
+    $state = 'off'
+    $text = "does not answer at $url"
+    try {
+        $left = [int][Math]::Max(0, $LimitMilliseconds - $Request.Clock.ElapsedMilliseconds)
+        if ($Request.Task.Wait($left)) {
+            $state = 'unknown'
+            $text = "another page answers at $url"
+            if ($Request.Task.Result -match '<title>Trading desk</title>') { $state = 'runs'; $text = "answers at $url" }
+        }
+    }
+    catch {
+        $failure = if ($Request.Task.Exception) { $Request.Task.Exception.InnerException }
+        if ($failure -is [Net.WebException] -and $failure.Response) { $state = 'unknown'; $text = "answers with an error at $url" }
+    }
+    finally { $Request.Client.Dispose() }
+    return [pscustomobject]@{ Name = 'Trading website'; State = $state; Url = $url; Text = $text }
+}
+
 function ConvertTo-StatusJson {
     # For other programs. Names and states here are a contract; the text is for people.
     param([Parameter(Mandatory = $true)]$Report)
@@ -273,6 +317,8 @@ function ConvertTo-StatusJson {
                 [ordered]@{ name = $_.Name; state = $_.State; reason = $_.Reason; port = $_.Port; since = & $time $_.Since; startsAtSignIn = $_.StartsAtSignIn; text = $_.Text } })
         programs = @($Report.Programs | ForEach-Object {
                 [ordered]@{ name = $_.Name; groups = @($_.Groups); state = $_.State; since = & $time $_.Since } })
+        # null when the website is not set up on this PC.
+        website = if ($Report.Website) { [ordered]@{ name = $Report.Website.Name; state = $Report.Website.State; url = $Report.Website.Url } } else { $null }
         signInTasks = @($Report.Tasks | ForEach-Object { [ordered]@{ name = $_.Name; state = $_.State; command = $_.Command } })
     }
     return ConvertTo-Json -InputObject $document -Depth 4
@@ -289,6 +335,11 @@ function Get-StatusExitCode {
 
 function Get-StatusReport {
     # One complete look at everything.
+    # The website is asked first and read last, so the slow checks run meanwhile.
+    $website = $null
+    $request = $null
+    try { if (Get-TradingWebsiteSetting) { $request = New-TradingWebsiteRequest } }
+    catch { $website = [pscustomobject]@{ Name = 'Trading website'; State = 'unknown'; Url = $null; Text = 'could not be checked; see config/local.psd1' } }
     # $null means that the tasks could not be read, unlike an empty list.
     try { $tasks = @(Get-SignInTask) } catch { $tasks = $null }
     $atSignIn = @{}
@@ -314,11 +365,14 @@ function Get-StatusReport {
         }
     )
     $programs = @(Get-WorkspaceProgramStatus)
+    if ($request) { $website = Get-TradingWebsiteStatus -Request $request }
     return [pscustomobject]@{
         Code = Get-StatusExitCode -Services $services -Programs $programs
         Looks = 1
         Services = $services
         Programs = $programs
+        # No data service: it never changes the code.
+        Website = $website
         Tasks = @($tasks | Where-Object { $_ })
     }
 }

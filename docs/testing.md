@@ -65,6 +65,7 @@ No `-TestOnly` vendor-login command is used as a substitute for isolated unit te
 - `Readiness.Tests.ps1`: fully faked Gateway controller.
 - `Operations.Tests.ps1`: exact stop targets, captured-instance protection, restart gating, tray cleanup, fake scheduler/registry administration.
 - `PowerShellHost.Tests.ps1`: real 5.1 child processes with the module path of a PowerShell 7 shell, running a sandbox copy with stubs for the launcher and all process checks.
+- `TradingWebsite.Tests.ps1`: the website starter with a fake `wsl.exe`. How the real `wsl.exe` reads its options cannot be tested offline: it takes a quoted option for a Linux command.
 - `Status.Tests.ps1`: login times from synthetic vendor logs, service states, exit codes and the read-only rule of the status command.
 - `Obs.Tests.ps1`: recording markers, failures/recovery, output paths, file sharing and launch/reuse.
 - `PaperGateway.Tests.ps1`: isolated credentials/config/port ownership, mutex and prepare-only behavior.

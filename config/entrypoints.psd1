@@ -27,6 +27,7 @@
     'start-obs.ps1' = 'scripts/apps/start-obs.ps1'
     'start-schwab.ps1' = 'scripts/apps/start-schwab.ps1'
     'start-shinny.ps1' = 'scripts/apps/start-shinny.ps1'
+    'start-trading-website.ps1' = 'scripts/apps/start-trading-website.ps1'
     'start-tradingview.ps1' = 'scripts/apps/start-tradingview.ps1'
     'start-tws.ps1' = 'scripts/apps/start-tws.ps1'
     'start-us-market.ps1' = 'scripts/groups/start-us-market.ps1'

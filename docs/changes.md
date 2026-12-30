@@ -2,6 +2,12 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.14
+
+- `show-status.ps1` shows whether our own trading website answers. It is no data service and never changes the exit code.
+- `start-trading-website.ps1` starts it in Ubuntu (WSL) with a hidden window when asked. It is in no group and no sign-in task.
+- Values of one PC, such as its folder and Linux user, go into `config/local.psd1`, which Git ignores.
+
 ## 0.0.13
 
 - `show-status.ps1` takes about 3 seconds instead of 6. All its checks share one query of the network connections, and it reads the sign-in tasks from the scheduler directly.

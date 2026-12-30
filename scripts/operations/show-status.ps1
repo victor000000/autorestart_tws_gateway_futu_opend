@@ -11,7 +11,7 @@ param([switch]$Json, [switch]$SecondLook)
 $report = if ($SecondLook) { Get-SettledStatusReport } else { Get-StatusReport }
 if ($Json) { ConvertTo-StatusJson -Report $report }
 else {
-    foreach ($line in $report.Services + $report.Programs + $report.Tasks) {
+    foreach ($line in $report.Services + $report.Programs + @($report.Website | Where-Object { $_ }) + $report.Tasks) {
         $name = if ($line.Groups) { "$($line.Name) ($($line.Groups -join ', '))" } else { $line.Name }
         '{0,-8} {1,-22} {2}' -f $line.State.ToUpperInvariant(), $name, $line.Text
     }
