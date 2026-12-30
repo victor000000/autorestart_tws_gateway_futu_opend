@@ -6,6 +6,8 @@ foreach ($name in @('login-futubull.ps1', 'login-thinkorswim.ps1')) {
         $worker = Start-ProjectScript -Name $name -PassThru
         Wait-ProjectProcesses -Processes @($worker) -TimeoutSeconds 600
     }
+    # A timed-out worker may still own desktop input. Do not dispatch another.
+    catch [TimeoutException] { throw }
     catch { $failures += $name }
 }
 if ($failures.Count) { throw "Login workers require attention: $($failures -join ', '). See local logs." }

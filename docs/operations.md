@@ -38,6 +38,17 @@ Workers launch in separate Windows PowerShell processes with a short stagger. Me
 
 The CN, US, extra, and full groups also start OBS recording. `start-obs.ps1` verifies the start in the OBS log instead of assuming it, and an OBS that is already running cannot be told to record from its command line: when it is not recording, the starter fails rather than reporting a start that did not happen.
 
+### Coordinator timeouts
+
+| Coordinator | First worker | Second worker |
+| --- | --- | --- |
+| `complete-cn-login.ps1` | ZSQH clients | Futubull with a 90-second fallback wait |
+| `complete-us-login.ps1` | Futubull | thinkorswim |
+
+Each coordinator waits up to 600 seconds per child. If the first child exits with an error, the coordinator still tries the second and reports failures at the end. If the wait expires, the coordinator stops dispatching and reports the deadline. The child can still be active.
+
+The outer group uses `-TimeoutSeconds` for a separate wait after dispatch. Its expiry leaves the coordinator free to continue. Check the worker logs and desktop for pending prompts before starting another group. Never assume a timeout released the desktop input lock.
+
 ## Logs and readiness
 
 | Location | Use |

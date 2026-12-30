@@ -13,6 +13,8 @@ foreach ($worker in $workers) {
         $child = Start-ProjectScript -Name $worker.Name -ScriptArguments $worker.ScriptArguments -PassThru
         Wait-ProjectProcesses -Processes @($child) -TimeoutSeconds 600
     }
+    # A timed-out worker may still own desktop input. Do not dispatch another.
+    catch [TimeoutException] { throw }
     catch { $failures += $worker.Name }
 }
 if ($failures.Count) { throw "Login workers require attention: $($failures -join ', '). See local logs." }

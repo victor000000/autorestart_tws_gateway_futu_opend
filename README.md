@@ -1,8 +1,20 @@
 # Trading application launcher
 
-Version **0.0.3**. See the [release design and review](docs/release-0.0.3.md).
+Version **0.0.5**. See the [changes by version](docs/changes.md).
 
 Windows PowerShell scripts for launching CN and US trading workspaces, Futu OpenD, and IB Gateway. Run commands in an interactive Windows desktop under the user who owns the credentials.
+
+## From a clean clone
+
+With Git and 64-bit Windows PowerShell 5.1, start in the parent directory where you want to keep the project.
+
+```powershell
+git clone https://github.com/victor000000/autorestart_tws_gateway_futu_opend.git
+Set-Location autorestart_tws_gateway_futu_opend
+.\tools\Test-Project.ps1 -SkipAnalyzer -SkipTests
+```
+
+This first check needs no vendor software, accounts or test modules. It validates syntax, encoding, generated wrappers and documentation. For full offline tests, follow [Development](#development) below. The launchers require no compilation.
 
 ## Quick start
 
@@ -35,7 +47,7 @@ Group membership is defined in [config/groups.psd1](config/groups.psd1). IBKR De
 
 ## Completion and session behavior
 
-Market and maintenance commands return after dispatch unless `-Wait` is supplied. With `-Wait`, worker failures produce a nonzero exit; `-TimeoutSeconds` bounds the aggregate wait (default 600, range 1–3600). A timeout leaves workers and applications running. `autostart-trading-apps.ps1` launches the full group and **always waits**, even without `-Wait`.
+Market and maintenance commands return after dispatch unless `-Wait` is supplied. With `-Wait`, worker failures produce a nonzero exit; `-TimeoutSeconds` bounds the aggregate wait (default 600, range 1–3600). A group timeout leaves workers and applications running. See [coordinator timeouts](docs/operations.md#coordinator-timeouts) before retrying. `autostart-trading-apps.ps1` launches the full group and **always waits**, even without `-Wait`.
 
 Ordinary starters check for a process, not an authenticated brokerage session. Maintenance starters require the expected process to own its API listener and accept a TCP connection; upstream connectivity and trading permissions still need verification. Existing processes are generally reused. Excel opens the newest non-lock `.xlsx` in `Documents/trading_logs` only when Excel is not already running.
 
@@ -90,4 +102,4 @@ Production launchers use Windows PowerShell 5.1. CI validates offline behavior o
 
 ## Read the design and operational contracts
 
-Start with [setup](docs/setup.md), then [operations and recovery](docs/operations.md). [Architecture](docs/architecture.md#contracts-and-state-provenance) defines what launch, readiness and recording evidence mean; [testing](docs/testing.md#documentation-validation) explains offline checks and CI limits. This workstation tool has no continuous deployment or order API. Version 0.0.3 is the current source version; later documentation corrections are tracked in the [documentation audit](docs/documentation-audit.md), separately from the dated release record.
+Start with [setup](docs/setup.md), then [operations and recovery](docs/operations.md). [Architecture](docs/architecture.md#contracts-and-state-provenance) defines what launch, readiness and recording evidence mean; [testing](docs/testing.md#documentation-validation) explains offline checks and CI limits. This workstation tool has no continuous deployment or order API. The current source version is in [VERSION](VERSION), and [changes by version](docs/changes.md) links each release record. Documentation corrections made after 0.0.3 are in the [documentation audit](docs/documentation-audit.md).

@@ -1,0 +1,20 @@
+# Changes by version
+
+Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
+
+## 0.0.5
+
+Brings three separate lines of work together.
+
+- IB Gateway: the tray helper starts with Gateway and hides each live Gateway window once, after its login completes. This also covers Gateway's own daily restart. Login windows and windows the user reopens stay visible.
+- PowerShell workers start without a console window, and a login worker that passes its deadline stops the rest of the sequential login run. The waiting script then reports a timeout.
+- CI checks that each PowerShell host produced its own test report.
+- The [release procedure](releasing.md) and the [0.0.4 notes](release-0.0.4.md) come from the 0.0.4 branch. The other text edits on that branch were left out: they were written before the current CN workspace and conflict with the guides that describe it.
+
+## 0.0.4
+
+Prepared on its own branch and never merged as a release. Its code change is part of 0.0.5 in a later form. See the [0.0.4 notes](release-0.0.4.md).
+
+## 0.0.3
+
+See the [0.0.3 release record](release-0.0.3.md).

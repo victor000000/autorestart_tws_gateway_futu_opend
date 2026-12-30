@@ -20,7 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shell: [powershell, pwsh]
+        include:
+          - shell: powershell
+            report: pester-Desktop-5.xml
+          - shell: pwsh
+            report: pester-Core-7.xml
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -36,11 +40,21 @@ jobs:
       - name: Validate first-party encoding, syntax, analyzer rules, and offline fixtures
         run: ./tools/Test-Project.ps1
 
+      - name: Require a complete report from the expected host and unchanged sources
+        run: |
+          [xml]$report = Get-Content -LiteralPath './test-results/${{ matrix.report }}' -Raw
+          $summary = $report.'test-results'
+          if ([int]$summary.total -lt 1 -or $summary.'not-run' -ne '0' -or $summary.inconclusive -ne '0') {
+            throw 'Expected a nonempty suite with every test executed and conclusive.'
+          }
+          git diff --exit-code --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'Validation changed tracked files.' }
+
       - name: Upload synthetic test reports only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: synthetic-test-results-${{ matrix.shell }}
-          path: test-results/*.xml
-          if-no-files-found: ignore
+          path: test-results/${{ matrix.report }}
+          if-no-files-found: error
           retention-days: 7

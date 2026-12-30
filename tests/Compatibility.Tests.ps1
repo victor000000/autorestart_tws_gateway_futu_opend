@@ -58,30 +58,45 @@ Describe 'Process argument quoting and allowed entry points' {
         { ConvertTo-NativeArgument -Value ("x" + [char]0) } | Should -Throw
     }
     It 'rejects unknown entry points without launching anything' {
-        Mock Start-Process { throw 'No real processes allowed' }
+        Mock Get-PowerShellExecutable { throw 'Unexpected launch request' }
         { Start-ProjectScript -Name '../secrets/anything.ps1' } | Should -Throw '*Unknown command*'
-        Should -Invoke Start-Process -Times 0
+        Should -Invoke Get-PowerShellExecutable -Times 0
     }
     It 'rejects attempts to execute a dot-source helper as a command' {
         { Start-ProjectScript -Name 'common.ps1' } | Should -Throw '*Unknown command*'
     }
-    It 'builds a quoted -File command and explicit working directory' {
-        Mock Get-PowerShellExecutable { 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' }
-        Mock Start-Process { [pscustomobject]@{Id=42} }
-        Start-ProjectScript -Name 'start-excel.ps1' -ScriptArguments @('-TimeoutSeconds','12') -PassThru |
-            Select-Object -ExpandProperty Id | Should -Be 42
-        Should -Invoke Start-Process -Times 1 -ParameterFilter {
-            $ArgumentList -like '*"-File"*"start-excel.ps1"*' -or
-            ($ArgumentList -like '*"-File"*' -and $ArgumentList -like '*start-excel.ps1"*' -and $WorkingDirectory -eq $RepositoryRoot)
+    Context 'Inert PowerShell workers' {
+        BeforeEach {
+            $ProjectRoot = Join-Path $TestDrive 'worker directory'
+            $null = New-Item -Path (Join-Path $ProjectRoot 'config') -ItemType Directory -Force
+            "@{ 'test worker.ps1' = 'scripts/test worker.ps1' }" |
+                Set-Content -LiteralPath (Join-Path $ProjectRoot 'config/entrypoints.psd1')
+            'param([int]$WorkerExit = 0); exit $WorkerExit' |
+                Set-Content -LiteralPath (Join-Path $ProjectRoot 'test worker.ps1')
         }
-    }
-    It 'never forwards an empty argument to a worker' {
-        Mock Get-PowerShellExecutable { 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' }
-        Mock Start-Process { [pscustomobject]@{Id=43} }
-        # An empty suppression result binds as one empty string; the child would
-        # read it as a positional value and fail its parameter validation.
-        Start-ProjectScript -Name 'start-excel.ps1' -ScriptArguments $null
-        Should -Invoke Start-Process -Times 1 -ParameterFilter { $ArgumentList -notmatch '""\s*$' }
+
+        It 'starts a quoted noninteractive worker without a console and retains the exit code' {
+            $worker = Start-ProjectScript -Name 'test worker.ps1' -ScriptArguments @('-WorkerExit', '7') -PassThru
+            try {
+                $worker.StartInfo.UseShellExecute | Should -BeFalse
+                $worker.StartInfo.CreateNoWindow | Should -BeTrue
+                $worker.StartInfo.WorkingDirectory | Should -BeExactly $ProjectRoot
+                $worker.StartInfo.Arguments | Should -Match '"-NonInteractive".*"-File".*test worker\.ps1"'
+                $worker.WaitForExit(15000) | Should -BeTrue
+                $worker.Refresh()
+                $worker.ExitCode | Should -Be 7
+            } finally { $worker.Dispose() }
+        }
+
+        It 'omits an empty worker argument and observes successful exit' {
+            $worker = Start-ProjectScript -Name 'test worker.ps1' -ScriptArguments $null -PassThru
+            try {
+                $worker.StartInfo.Arguments | Should -Not -Match '""\s*$'
+                $worker.WaitForExit(15000) | Should -BeTrue
+                $worker.Refresh()
+                $worker.ExitCode | Should -Be 0
+            } finally { $worker.Dispose() }
+        }
     }
 }
 
@@ -103,7 +118,7 @@ Describe 'Waiting for inert worker objects' {
         $worker = [pscustomobject]@{Id=1;ExitCode=$null}
         $worker | Add-Member ScriptMethod WaitForExit { param($milliseconds) return $false }
         Mock Stop-Process { throw 'Must not kill applications' }
-        { Wait-ProjectProcesses -Processes @($worker) -TimeoutSeconds 1 } | Should -Throw '*deadline*'
+        { Wait-ProjectProcesses -Processes @($worker) -TimeoutSeconds 1 } | Should -Throw '*deadline*' -ExceptionType ([TimeoutException])
         Should -Invoke Stop-Process -Times 0
     }
 }
@@ -253,5 +268,43 @@ Describe 'Compatibility entry points in an inert sandbox' {
         }
         finally { $ErrorActionPreference = $previousPreference }
         $exitCode | Should -Be 1
+    }
+}
+
+Describe 'Sequential login coordinators' {
+    BeforeAll {
+        # Copy only the coordinator. Its relative common.ps1 loads inert stubs.
+        $sandbox = Join-Path $TestDrive 'coordinators'
+        $groups = Join-Path $sandbox 'scripts/groups'
+        $null = New-Item -ItemType Directory -Path $groups, (Join-Path $sandbox 'src') -Force
+        @'
+function Start-ProjectScript {
+    param($Name, $ScriptArguments, [switch]$PassThru)
+    $calls.Add($Name)
+    return [pscustomobject]@{ Id = 1 }
+}
+function Wait-ProjectProcesses {
+    param($Processes, $TimeoutSeconds)
+    if ($calls.Count -eq 1) { throw $firstFailure }
+}
+'@ | Set-Content -LiteralPath (Join-Path $sandbox 'src/common.ps1')
+    }
+    It 'stops <Market> on timeout but continues after a completed failure' -ForEach @(
+        @{ Market = 'cn'; First = 'login-zsqh-clients.ps1'; Second = 'login-futubull.ps1' }
+        @{ Market = 'us'; First = 'login-futubull.ps1'; Second = 'login-thinkorswim.ps1' }
+    ) {
+        $file = "complete-$Market-login.ps1"
+        Copy-Item -LiteralPath (Join-Path $RepositoryRoot "scripts/groups/$file") -Destination $groups
+        $coordinator = Join-Path $groups $file
+        $calls = [Collections.Generic.List[string]]::new()
+        $firstFailure = [TimeoutException]::new('fixture deadline')
+        { & $coordinator } | Should -Throw '*fixture deadline*'
+        $calls.Count | Should -Be 1
+        $calls[0] | Should -Be $First
+
+        $calls.Clear()
+        $firstFailure = [Exception]::new('fixture exit failure')
+        { & $coordinator } | Should -Throw "*$First*"
+        ($calls -join ',') | Should -Be "$First,$Second"
     }
 }

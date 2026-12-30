@@ -61,7 +61,7 @@ No `-TestOnly` vendor-login command is used as a substitute for isolated unit te
 - `Documentation.Tests.ps1`: synthetic Markdown links/anchors, command references and non-executing PowerShell example parsing.
 - `Structure.Tests.ps1`: manifest completeness, mapping containment, entry-point layout.
 - `Core.Tests.ps1`: credential field selection, serialization, failure propagation, private-file publication, numeric discovery, process ownership, logging destination.
-- `Compatibility.Tests.ps1`: group membership, sequential US login dispatch, argument quoting, worker exit aggregation, sandbox wrapper contracts.
+- `Compatibility.Tests.ps1`: group membership, CN and US coordinator deadlines, console-free worker exit codes, argument quoting, worker exit aggregation, sandbox wrapper contracts.
 - `Readiness.Tests.ps1`: fully faked Gateway controller and explicit temporary launcher-log fixtures.
 - `Operations.Tests.ps1`: exact stop targets, captured-instance protection, restart gating, tray cleanup, fake scheduler/registry administration.
 - `Obs.Tests.ps1`: recording markers, failures/recovery, output paths, file sharing and launch/reuse.
@@ -73,7 +73,7 @@ Counts are reported by the runner; assertions are behavior-oriented and are not 
 
 ## CI
 
-`.github/workflows/ci.yml` runs on `windows-2022` in separate `powershell` and `pwsh` jobs. Test-tool versions and action commits are pinned; token permissions are read-only and checkout credentials are not persisted. CI has a time limit and no brokerage credentials. Only synthetic NUnit test reports from `test-results/*.xml` are uploaded, with seven-day retention. Runtime logs, screenshots, binary dependencies, and secret material are never artifacts.
+`.github/workflows/ci.yml` runs on `windows-2022` in separate `powershell` and `pwsh` jobs. Test-tool versions and action commits are pinned; token permissions are read-only and checkout credentials are not persisted. CI has a time limit and no brokerage credentials. Each job checks that its expected NUnit report contains tests, with none left unrun or inconclusive, and that validation left tracked files unchanged. Only the matching report is uploaded for seven days. If the report is missing, check the bootstrap and static validation steps first. Pester writes XML only after those steps succeed. Runtime logs, screenshots, binary dependencies, and secret material are never artifacts.
 
 The workflow runs on pushes, pull requests, or manual dispatch after publication to GitHub. A local validation pass is not evidence of a hosted CI pass; check the repository Actions run for the commit being reviewed. Publishing or pushing is a separate action.
 
