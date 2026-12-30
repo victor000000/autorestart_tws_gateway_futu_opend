@@ -84,10 +84,10 @@ $LASTEXITCODE
 | Exit code | Meaning |
 | --- | --- |
 | 0 | IB Gateway and Futu OpenD both run, accept connections on their own port, and their logs show a login |
-| 1 | At least one of the two is missing: it does not run, its port is closed, or its log says it is logged out |
+| 1 | At least one of the two is missing: it does not run, its port is closed, its log says it is logged out, or Gateway has no connection to the IBKR server |
 | 2 | Not known: the command or one check failed, no login was found since the start, or another program answers on the port |
 
-A CN or US program that is closed is normal and does not change the code. The login time comes from the vendor's own log since the current start: `launcher.log` for Gateway and `FTGatewayGui_*.log` for OpenD. Only times and login states are printed, never a line from those logs. For Gateway this is the last completed login; a connection that was lost later does not show. For OpenD, a lost market data login counts as missing, while a lost trading connection is only reported. OBS shows as running, not as recording.
+A CN or US program that is closed is normal and does not change the code. The login time comes from the vendor's own log since the current start: `launcher.log` for Gateway and `FTGatewayGui_*.log` for OpenD. Only times and login states are printed, never a line from those logs. For Gateway, the last completed login can be hours old, so the command also looks for its connection to the IBKR server, on the port named by `RemotePortOrderRouting` in Gateway's `jts.ini`. IBKR resets this session about once or twice a day. Gateway reconnects by itself within about half a minute, and a check in that time returns 1, so repeat it before acting on it. For OpenD, a lost market data login counts as missing, while a lost trading connection is only reported. OBS shows as running, not as recording.
 
 ## Troubleshooting
 

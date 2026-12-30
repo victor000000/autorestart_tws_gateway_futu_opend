@@ -62,6 +62,7 @@ function Get-IbcProcesses { param(`$Application) }
 function Test-ProcessPortOwner { param(`$Port, `$ProcessIds) `$true }
 function Test-PortListening { param(`$Port) `$true }
 function Get-GatewayLogin { param(`$Since) [pscustomobject]@{ State = 'in'; Text = 'synthetic login' } }
+function Get-GatewayConnection { param(`$ProcessIds) [pscustomobject]@{ State = 'in'; Text = 'synthetic connection' } }
 function Get-OpenDLogin { param(`$Since) [pscustomobject]@{ State = 'in'; Text = 'synthetic login' } }
 "@
         return $sandbox

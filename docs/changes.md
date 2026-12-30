@@ -2,6 +2,10 @@
 
 Newest first. The number in the root [VERSION](../VERSION) file is the current source version. A version here describes source changes; it does not say that the change was published or that a running client uses it.
 
+## 0.0.8
+
+- `show-status.ps1` now sees when IB Gateway lost its session after the login. It looks for the connection to the IBKR server and shows since when it exists. Without it, Gateway counts as missing.
+
 ## 0.0.7
 
 - Repair: every command that reads the project's configuration failed in Windows PowerShell 5.1 when the calling shell came from PowerShell 7, for example Git Bash or an editor terminal. 5.1 then looked in the PowerShell 7 module folder first. Each command now puts its own module folder first.

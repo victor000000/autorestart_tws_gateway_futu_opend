@@ -44,8 +44,10 @@ function Get-LastLogMatch {
     param(
         [AllowEmptyCollection()][string[]]$Path = @(),
         [Parameter(Mandatory = $true)][string]$Pattern,
-        [Parameter(Mandatory = $true)][datetime]$Since
+        [AllowNull()][Nullable[datetime]]$Since
     )
+    # Without a start time a login cannot be told from one of an earlier process.
+    if ($null -eq $Since) { return $null }
     foreach ($file in $Path) {
         $match = [regex]::Match((Get-LogTail -Path $file), $Pattern, [Text.RegularExpressions.RegexOptions]'Multiline, RightToLeft')
         if (-not $match.Success) { continue }
@@ -61,7 +63,7 @@ function Get-LastLogMatch {
 }
 
 function Get-GatewayLogin {
-    param([Parameter(Mandatory = $true)][datetime]$Since, [string]$Directory = $IbGatewayDir)
+    param([AllowNull()][Nullable[datetime]]$Since, [string]$Directory = $IbGatewayDir)
     # Gateway renames launcher.log to launcher.<date>.log on a new day.
     $files = @(Join-Path $Directory 'launcher.log' | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
     $files += @(Get-ChildItem -LiteralPath $Directory -Filter 'launcher.2*.log' -File -ErrorAction SilentlyContinue |
@@ -76,7 +78,7 @@ function Get-GatewayLogin {
 
 function Get-OpenDLogin {
     param(
-        [Parameter(Mandatory = $true)][datetime]$Since,
+        [AllowNull()][Nullable[datetime]]$Since,
         [string]$Directory = (Join-Path $env:APPDATA 'com.futunn.FutuOpenD\Log')
     )
     # One file per start, named by start time. Other files there carry the user ID in their name.
@@ -94,14 +96,38 @@ function Get-OpenDLogin {
     return [pscustomobject]@{ State = 'out'; Text = "not logged in for market data (last change $when)" }
 }
 
+function Get-GatewayConnection {
+    # A login can be hours old, so look at the session itself: the connection from
+    # Gateway to the IBKR server port in its settings. Market data uses other
+    # connections, which stay open when this one is lost.
+    param(
+        [Parameter(Mandatory = $true)][int[]]$ProcessIds,
+        [int]$ApiPort = 4001,
+        [string]$SettingsPath = (Join-Path $IbGatewayDir 'jts.ini')
+    )
+    $serverPort = 4001
+    if ((Test-Path -LiteralPath $SettingsPath -PathType Leaf) -and
+        (Get-LogTail -Path $SettingsPath) -match '(?m)^RemotePortOrderRouting=(\d{1,5})\r?$') { $serverPort = [int]$Matches[1] }
+    # An API client on another computer is also an outside connection, but on the local API port.
+    $outside = @(Get-NetTCPConnection -State Established -ErrorAction Stop | Where-Object {
+            $ProcessIds -contains [int]$_.OwningProcess -and $_.LocalPort -ne $ApiPort -and
+            $_.RemoteAddress -notmatch '^(127\.|::1$|::ffff:127\.)' })
+    $session = @($outside | Where-Object { $_.RemotePort -eq $serverPort } | Sort-Object CreationTime -Descending)
+    if ($session.Count) {
+        return [pscustomobject]@{ State = 'in'; Text = 'connected to IBKR since ' + $session[0].CreationTime.ToString('yyyy-MM-dd HH:mm:ss') }
+    }
+    return [pscustomobject]@{ State = 'out'; Text = 'no connection to the IBKR server now' }
+}
+
 function Get-DataServiceStatus {
-    # ok: runs, answers on its port, and its log shows a login.
+    # ok: runs, answers on its port, and all evidence says it is logged in.
     # missing: it cannot serve data now. unknown: the evidence is incomplete.
     param(
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][int]$Port,
         [Parameter(Mandatory = $true)][scriptblock]$FindInstance,
-        [Parameter(Mandatory = $true)][scriptblock]$FindLogin
+        # Receives the instance and returns one or more objects with State in, out or unknown.
+        [Parameter(Mandatory = $true)][scriptblock]$FindEvidence
     )
     $state = 'unknown'
     $parts = @()
@@ -118,15 +144,11 @@ function Get-DataServiceStatus {
         elseif ($answers) { $parts += "port $Port answers, but not from this program as far as can be seen" }
         elseif ($instance) { $parts += "port $Port does not accept connections" }
 
-        $login = $null
-        if ($instance) {
-            $login = if ($instance.Since) { & $FindLogin $instance.Since }
-            else { [pscustomobject]@{ State = 'unknown'; Text = 'last login not known' } }
-            $parts += $login.Text
-        }
+        $evidence = @(if ($instance) { & $FindEvidence $instance })
+        $parts += @($evidence | ForEach-Object { $_.Text })
         if (-not $answers) { $state = 'missing' }
-        elseif ($owned -and $login.State -eq 'out') { $state = 'missing' }
-        elseif ($owned -and $login.State -eq 'in') { $state = 'ok' }
+        elseif ($owned -and $evidence.State -contains 'out') { $state = 'missing' }
+        elseif ($owned -and $evidence.Count -and $evidence.State -notcontains 'unknown') { $state = 'ok' }
     }
     catch {
         # The message can name private paths; the state is what callers need.

@@ -38,7 +38,47 @@ Describe 'Last Gateway login' {
         Set-LogLines $Folder 'launcher.20260102.log' @('2026-01-02 07:00:13.282 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true')
         (Get-GatewayLogin -Since $Start -Directory $Folder).State | Should -Be 'in'
     }
+    It 'is not known without a start time' {
+        Set-LogLines $Folder 'launcher.log' @('2026-01-02 07:00:13.282 INFO  [T] - ### onAuthenticationCompleted tokenProtocol=0; authenticated=true')
+        (Get-GatewayLogin -Since $null -Directory $Folder).State | Should -Be 'unknown'
+    }
     It 'is not known without a log' { (Get-GatewayLogin -Since $Start -Directory $Folder).State | Should -Be 'unknown' }
+}
+
+Describe 'Gateway connection to IBKR' {
+    BeforeEach {
+        $script:Settings = Join-Path (New-StatusFolder) 'jts.ini'
+        [IO.File]::WriteAllLines($Settings, @('[Logon]', 'RemotePortOrderRouting=4001', 'UserNameToDirectory=synthetic'))
+        $script:Connections = @()
+        Mock Get-NetTCPConnection { $Connections }
+        function New-FakeConnection {
+            param([int]$RemotePort, [int]$LocalPort = 50000, [string]$Address = '192.0.2.1', [int]$Owner = 11, [string]$Time = '2026-01-02 13:15:43')
+            [pscustomobject]@{ OwningProcess = $Owner; LocalPort = $LocalPort; RemotePort = $RemotePort; RemoteAddress = $Address; CreationTime = [datetime]$Time }
+        }
+    }
+    It 'reports since when the session is connected' {
+        $script:Connections = @((New-FakeConnection 4000 -Time '2026-01-02 07:00:20'), (New-FakeConnection 4001))
+        $result = Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings
+        $result.State | Should -Be 'in'
+        $result.Text | Should -BeExactly 'connected to IBKR since 2026-01-02 13:15:43'
+    }
+    It 'reports a lost session although market data connections are open' {
+        $script:Connections = @(New-FakeConnection 4000)
+        (Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings).State | Should -Be 'out'
+    }
+    It 'does not count <What>' -ForEach @(
+        @{ What = 'an API client on another computer'; Values = @{ RemotePort = 4001; LocalPort = 4001 } }
+        @{ What = 'a local connection'; Values = @{ RemotePort = 4001; Address = '127.0.0.1' } }
+        @{ What = 'the connection of another program'; Values = @{ RemotePort = 4001; Owner = 12 } }
+    ) {
+        $script:Connections = @(New-FakeConnection @Values)
+        (Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings).State | Should -Be 'out'
+    }
+    It 'uses the server port from the Gateway settings' {
+        [IO.File]::WriteAllLines($Settings, @('[Logon]', 'RemotePortOrderRouting=4000'))
+        $script:Connections = @(New-FakeConnection 4000)
+        (Get-GatewayConnection -ProcessIds 11 -SettingsPath $Settings).State | Should -Be 'in'
+    }
 }
 
 Describe 'Last OpenD login' {
@@ -84,7 +124,7 @@ Describe 'Data service state' {
         $script:FakeLogin = [pscustomobject]@{ State = 'in'; Text = 'login text' }
         Mock Test-ProcessPortOwner { $true }
         Mock Test-PortListening { $false }
-        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindLogin { $FakeLogin } }
+        $script:Check = { Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence { $FakeLogin } }
     }
     It 'is ok when it runs, owns its port and is logged in' {
         $result = & $Check
@@ -106,6 +146,19 @@ Describe 'Data service state' {
         $FakeLogin = [pscustomobject]@{ State = 'out'; Text = 'out' }
         (& $Check).State | Should -Be 'missing'
     }
+    It 'is missing when it logged in but lost its connection' {
+        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
+            $FakeLogin; [pscustomobject]@{ State = 'out'; Text = 'no connection' } }
+        $result.State | Should -Be 'missing'
+        $result.Text | Should -Match 'login text; no connection$'
+    }
+    It 'is not known when one of two pieces of evidence is not known' {
+        (Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence {
+            $FakeLogin; [pscustomobject]@{ State = 'unknown'; Text = 'none' } }).State | Should -Be 'unknown'
+    }
+    It 'is not known without any evidence' {
+        (Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { $FakeInstance } -FindEvidence { }).State | Should -Be 'unknown'
+    }
     It 'is not known without a login record' {
         $FakeLogin = [pscustomobject]@{ State = 'unknown'; Text = 'none' }
         (& $Check).State | Should -Be 'unknown'
@@ -116,7 +169,7 @@ Describe 'Data service state' {
         (& $Check).State | Should -Be 'unknown'
     }
     It 'is not known when a check fails, and does not repeat the error text' {
-        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { throw 'private detail' } -FindLogin { $FakeLogin }
+        $result = Get-DataServiceStatus -Name 'Demo' -Port 4001 -FindInstance { throw 'private detail' } -FindEvidence { $FakeLogin }
         $result.State | Should -Be 'unknown'
         $result.Text | Should -Not -Match 'private'
     }
